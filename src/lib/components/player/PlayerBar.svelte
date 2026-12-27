@@ -51,71 +51,78 @@
 </script>
 
 {#if options.length > 1}
-	<section class="flex min-h-12 shrink-0 items-center gap-2 border-t p-2" aria-label={text.title}>
-		<div class="w-44 shrink-0">
-			<ChoiceField label={text.show} {value} {options} onpick={pick} />
+	<section class="flex shrink-0 flex-col gap-2 border-t p-2" aria-label={text.title}>
+		<div class="flex items-center gap-2">
+			<div class="w-44 shrink-0">
+				<ChoiceField label={text.show} {value} {options} onpick={pick} />
+			</div>
+			{#if clip}
+				<div class="flex shrink-0 items-center">
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						title={text.back}
+						aria-label={text.back}
+						disabled={player.step === 0}
+						onclick={() => player.seek(player.step - 1)}
+					>
+						<StepBack />
+					</Button>
+					<Button
+						variant="secondary"
+						size="icon-sm"
+						title={player.playing ? text.pause : text.play}
+						aria-label={player.playing ? text.pause : text.play}
+						onclick={() => player.toggle()}
+					>
+						{#if player.playing}
+							<Pause />
+						{:else}
+							<Play />
+						{/if}
+					</Button>
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						title={text.forward}
+						aria-label={text.forward}
+						disabled={player.step === player.last}
+						onclick={() => player.seek(player.step + 1)}
+					>
+						<StepForward />
+					</Button>
+				</div>
+				<span class="flex-1 text-xs text-muted-foreground tabular-nums"
+					>{text.at(player.frame?.at ?? 0, clip.duration)}</span
+				>
+				<Button
+					variant={player.loop ? "secondary" : "ghost"}
+					size="icon-sm"
+					title={text.loop}
+					aria-label={text.loop}
+					aria-pressed={player.loop}
+					onclick={() => {
+						player.loop = !player.loop;
+					}}
+				>
+					<Repeat />
+				</Button>
+				<div class="w-32 shrink-0">
+					<ChoiceField
+						label={text.speed}
+						value={player.speed}
+						options={SPEEDS}
+						onpick={(speed: Speed) => {
+							player.speed = speed;
+						}}
+					/>
+				</div>
+			{:else if player.watched}
+				<p class="truncate text-xs text-muted-foreground">{text.about}</p>
+			{/if}
 		</div>
 		{#if clip}
-			<div class="flex shrink-0 items-center">
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					title={text.back}
-					aria-label={text.back}
-					disabled={player.step === 0}
-					onclick={() => player.seek(player.step - 1)}
-				>
-					<StepBack />
-				</Button>
-				<Button
-					variant="secondary"
-					size="icon-sm"
-					title={player.playing ? text.pause : text.play}
-					aria-label={player.playing ? text.pause : text.play}
-					onclick={() => player.toggle()}
-				>
-					{#if player.playing}
-						<Pause />
-					{:else}
-						<Play />
-					{/if}
-				</Button>
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					title={text.forward}
-					aria-label={text.forward}
-					disabled={player.step === player.last}
-					onclick={() => player.seek(player.step + 1)}
-				>
-					<StepForward />
-				</Button>
-			</div>
 			<TimeBar {clip} />
-			<Button
-				variant={player.loop ? "secondary" : "ghost"}
-				size="icon-sm"
-				title={text.loop}
-				aria-label={text.loop}
-				aria-pressed={player.loop}
-				onclick={() => {
-					player.loop = !player.loop;
-				}}
-			>
-				<Repeat />
-			</Button>
-			<div class="w-32 shrink-0">
-				<ChoiceField
-					label={text.speed}
-					value={player.speed}
-					options={SPEEDS}
-					onpick={(speed: Speed) => {
-						player.speed = speed;
-					}}
-				/>
-			</div>
-		{:else if player.watched}
-			<p class="truncate text-xs text-muted-foreground">{text.about}</p>
 		{/if}
 	</section>
 {/if}

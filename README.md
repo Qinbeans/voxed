@@ -7,8 +7,8 @@ Backup, a PS1-looking horror game, and exports the `.vox` files that game loads.
 
 **What works today:** a window for people, an MCP server for agents, and a few commands. All three
 make the same changes through the same code, and an agent can work on the project you have open in
-the window while you watch. Models can have parts that sit on each other and stand in poses. There
-is no animation yet.
+the window while you watch. Models can have parts that sit on each other, stand in poses, and move in
+clips such as a reload.
 
 ![A pistol in the VoxEd window](docs/window.png)
 
@@ -34,6 +34,8 @@ target/release/voxed-app crate.voxed.json
 - Click a shape to select it. Arrows move it, cubes resize it, and yellow balls are the ends of a
   line. Escape takes a drag back.
 - Drag to turn the view, right-drag to shift it, scroll to zoom.
+- If the model has poses or clips, choose one in the bar below it. A clip plays, pauses, steps, repeats
+  and goes slower there. Go back to **As modelled** to edit.
 - Ctrl+Z, Ctrl+Shift+Z, Ctrl+S, Ctrl+O, Ctrl+N, and Delete do what you expect.
 
 ## Watch an agent work
@@ -110,7 +112,41 @@ and replaces how this part stands in the pose of that name. A shape that cannot 
 as some slanted lines, becomes painted voxels, and the answer says so. VoxEd checks only names: which
 part fits which gun is for the game to say.
 
-The window lists shapes by part. It shows the model as it was made, and not in a pose yet.
+The window lists shapes by part.
+
+## Clips
+
+A **clip** moves parts over time. Agents make them, and the window plays them.
+
+```json
+{
+	"name": "reload",
+	"duration": 2.4,
+	"tracks": {
+		"magazine": [
+			{ "at": 0.15, "then": "ease_in" },
+			{ "at": 0.5, "move": [0, 9, -70], "then": "hold" },
+			{ "at": 1.1, "move": [0, 9, -70], "then": "ease_out" },
+			{ "at": 1.5 }
+		]
+	},
+	"markers": [{ "name": "magazine_out", "at": 0.2 }]
+}
+```
+
+- `set_clip` takes this and replaces the whole clip of that name. `loop` is `false` if left out.
+- A track has the keys of one part. `turn` and `move` mean the same as in a pose, and what is left out
+  is zero. Before its first key and after its last one, a part stands as in that key.
+- `then` is how the part goes on to the next key: `linear` (the default), `ease`, `ease_in`,
+  `ease_out`, or `hold`, which stays and then jumps.
+- A **marker** names a moment for the game, such as when a sound plays or a hand lets go.
+- `capture` with `clip` draws a strip of moments side by side; `times` chooses them, and `at` draws only
+  one. `list_parts` with `clip` and `at` tells which parts are in each other's way at that moment.
+- Parts cannot be hidden in a clip. Move a magazine far enough away to be out of sight.
+
+The window plays 12 poses a second, as the game does, and a change by an agent shows while it plays.
+`save_part` and `exchange_part` take along the part's own tracks, as they do its poses. If the clip is
+there already, the new part's keys are stretched to its duration.
 
 ## Use it from a terminal
 
@@ -118,6 +154,7 @@ The window lists shapes by part. It shows the model as it was made, and not in a
 voxed describe crate.voxed.json
 voxed capture crate.voxed.json crate.png --view three-quarter
 voxed capture gun.voxed.json folded.png --pose folded --hide magazine
+voxed capture gun.voxed.json reload.png --clip reload   # a strip; --at 0.5 for one moment
 voxed capture gun.voxed.json long.png --with barrel=parts/barrel_long.voxed.json
 voxed parts gun.voxed.json --pose folded          # sizes and overlaps; --details for more
 voxed save-part gun.voxed.json barrel parts/barrel.voxed.json
@@ -159,7 +196,20 @@ z up. A project with one part and nothing else is exported as `NAME.vox`, with i
 			"mount": { "point": "stock", "position": [7, 80, 45] }
 		}
 	],
-	"poses": { "folded": { "stock": { "turn": [0, 0, 180], "move": [0, 0, 0] } } }
+	"poses": { "folded": { "stock": { "turn": [0, 0, 180], "move": [0, 0, 0] } } },
+	"clips": {
+		"unfold": {
+			"duration": 0.5,
+			"loop": false,
+			"tracks": [
+				{
+					"part": "stock",
+					"keys": [[0, [0, 0, 180]], [0.5, [0, 0, 0]]]
+				}
+			],
+			"markers": [{ "name": "stock_locked", "at": 0.5 }]
+		}
+	}
 }
 ```
 
@@ -180,13 +230,15 @@ z up. A project with one part and nothing else is exported as `NAME.vox`, with i
   z axis, around the joint, counter-clockwise when the axis points at you: `[0, 0, 90]` turns +x
   towards +y. `move` comes after it, in voxels. Both happen before the parent's own turn and move, so
   a part follows its parent. A part's own file has the poses it is in.
+- `clips` hold a track for each part that moves. `keys` are `[seconds, turn]`, and `moves`, if the part
+  is moved too, are `[seconds, move]`. Both mean the same as in a pose. Go evenly from each key to the
+  next: easing is written as several keys, and a jump as two keys 0.001 seconds apart. A part's own
+  file has only its own tracks, with all markers.
 
-The first five fields of a part are read by Dungeon and Friends as they are; it ignores the others.
+Dungeon and Friends reads the first five fields of a part and the `keys` of clips as they are; it
+ignores the others.
 **A game that swaps y and z must turn the other way.** Taking (x, y, z) to (x, z, y) makes a mirror
-image, so about the axes as they are there, every angle changes its sign.
-
-Planned, and not written yet: animations, as `clips` with a track for each part. `keys` will hold
-turns, as in Dungeon and Friends, and `moves` beside it will hold moves.
+image, so about the axes as they are there, every angle changes its sign, in poses and in clips. Moves only swap y and z.
 
 ## Develop
 
