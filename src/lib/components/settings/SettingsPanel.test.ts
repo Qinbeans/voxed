@@ -18,6 +18,8 @@ const shown: Snapshot = {
 		redo_steps: 0,
 		parts: [{ name: "main" }],
 		points: [],
+		poses: {},
+		clips: [],
 		palette: [{ name: "wood", color: "#aa7744", voxels: 120 }],
 	},
 	shapes: [

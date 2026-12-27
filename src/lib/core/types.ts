@@ -47,6 +47,14 @@ const ShapeSchema = z.object({
 
 const PaletteColorSchema = z.object({ name: z.string(), color: z.string(), voxels: z.number() });
 const PointSchema = z.object({ name: z.string(), position: Vec3Schema, part: z.string() });
+const MarkerSchema = z.object({ name: z.string(), at: z.number() });
+const ClipSchema = z.object({
+	name: z.string(),
+	/** In seconds, like all times. */
+	duration: z.number(),
+	loop: z.boolean(),
+	markers: z.array(MarkerSchema),
+});
 const PartSchema = z.object({
 	name: z.string(),
 	/** Left out for the one that carries the others. */
@@ -68,12 +76,27 @@ export const SnapshotSchema = z.object({
 		redo_steps: z.number(),
 		parts: z.array(PartSchema),
 		points: z.array(PointSchema),
+		/** By name. What is in them is only for the Rust side. */
+		poses: z.record(z.string(), z.unknown()),
+		clips: z.array(ClipSchema),
 		palette: z.array(PaletteColorSchema),
 	}),
 	shapes: z.array(ShapeSchema),
 });
 
 const ShapeIdsSchema = z.array(z.string());
+
+/** Three rows of four: a turn, and a move in the last column. */
+const row = [z.number(), z.number(), z.number(), z.number()] as const;
+const PlaceSchema = z.tuple([...row, ...row, ...row]);
+
+/** A pose or clip, worked out for each step it is shown in. */
+export const MotionSchema = z.object({
+	/** One for a pose; for a clip as many a second as in the game. `parts` in their order. */
+	frames: z.array(z.object({ at: z.number(), parts: z.array(PlaceSchema) })),
+	/** Around everything it reaches. */
+	bounds: BoundsSchema.nullable(),
+});
 
 /** What an agent did to the project, sent when it happens. */
 export const AgentChangeSchema = z.object({
@@ -89,6 +112,8 @@ export const AgentChangeSchema = z.object({
 		palette: z.boolean(),
 		points: z.boolean(),
 		parts: z.boolean(),
+		/** Clips that are new, changed or gone. */
+		clips: z.array(z.string()),
 	}),
 	/** Another project is open now. */
 	opened: z.boolean(),
@@ -120,6 +145,11 @@ export type Shape = z.infer<typeof ShapeSchema>;
 export type PaletteColor = z.infer<typeof PaletteColorSchema>;
 export type Part = z.infer<typeof PartSchema>;
 export type Point = z.infer<typeof PointSchema>;
+export type Clip = z.infer<typeof ClipSchema>;
+export type Motion = z.infer<typeof MotionSchema>;
+export type PartPlaces = Motion["frames"][0]["parts"];
+/** A pose or clip to look at. */
+export type Watched = { kind: "pose" | "clip"; name: string };
 export type Snapshot = z.infer<typeof SnapshotSchema>;
 export type AgentChange = z.infer<typeof AgentChangeSchema>;
 export type AgentStatus = z.infer<typeof AgentStatusSchema>;

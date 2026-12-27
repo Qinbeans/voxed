@@ -32,6 +32,8 @@ function snapshot(...added: string[]): Snapshot {
 			redo_steps: 0,
 			parts: [{ name: "body" }, { name: "stock", on: { part: "body", point: "back" } }],
 			points: [],
+			poses: {},
+			clips: [],
 			palette: [{ name: "wood", color: "#aa7744", voxels: 1 }],
 		},
 		shapes: [...inPart("body", ["frame", "rail", ...added]), ...inPart("stock", ["arm", "pad"])],

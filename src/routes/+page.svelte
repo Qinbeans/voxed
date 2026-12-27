@@ -5,6 +5,7 @@
 	import Toolbar from "$lib/components/app/Toolbar.svelte";
 	import UnsavedDialog from "$lib/components/app/UnsavedDialog.svelte";
 	import PaletteBar from "$lib/components/palette/PaletteBar.svelte";
+	import PlayerBar from "$lib/components/player/PlayerBar.svelte";
 	import PointsPanel from "$lib/components/points/PointsPanel.svelte";
 	import SettingsPanel from "$lib/components/settings/SettingsPanel.svelte";
 	import ShapesPanel from "$lib/components/shapes/ShapesPanel.svelte";
@@ -49,6 +50,7 @@
 		</aside>
 		<div class="flex min-w-0 flex-1 flex-col">
 			<Viewport />
+			<PlayerBar />
 			<PaletteBar />
 		</div>
 		<aside class="flex w-72 shrink-0 flex-col border-l">

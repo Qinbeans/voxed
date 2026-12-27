@@ -2,8 +2,18 @@ import { toast } from "svelte-sonner";
 import { describe, touched } from "$lib/core/agentChanges";
 import { messageOf } from "$lib/core/errors";
 import * as ipc from "$lib/core/ipc";
-import type { AgentChange, Bounds, Operation, Shape, Snapshot, Vec3 } from "$lib/core/types";
+import type {
+	AgentChange,
+	Bounds,
+	Motion,
+	Operation,
+	Shape,
+	Snapshot,
+	Vec3,
+	Watched,
+} from "$lib/core/types";
 import { strings } from "$lib/strings/en";
+import { Player } from "./player.svelte";
 
 /** The answer to "Save your changes?". */
 export type UnsavedAnswer = "save" | "discard" | "cancel";
@@ -42,6 +52,7 @@ export class ProjectStore {
 	opened = $state(0);
 	/** What an agent just did. */
 	activity = $state.raw<Activity | null>(null);
+	readonly player = new Player();
 
 	readonly project = $derived(this.snapshot?.project ?? null);
 	/** Whether there is work to lose. A new project without a single change has none. */
@@ -119,6 +130,20 @@ export class ProjectStore {
 		this.selectedId = id ?? null;
 	}
 
+	/** Show a pose or play a clip; null shows the model as it was made. */
+	async watch(watched: Watched | null): Promise<void> {
+		if (!watched) {
+			this.player.stop();
+			return;
+		}
+		await this.#ask(async () => {
+			const motion = await ipc.motion(watched);
+			const clips = watched.kind === "clip" ? this.project?.clips : undefined;
+			const clip = clips?.find(({ name }) => name === watched.name);
+			this.player.start(watched, motion, clip);
+		});
+	}
+
 	/** Show where a drag has got to. Steps that come in faster than they are drawn are skipped. */
 	tryOut(...operations: Operation[]): void {
 		this.#dragging = true;
@@ -194,6 +219,7 @@ export class ProjectStore {
 	#startAfresh(): void {
 		this.selectedId = null;
 		this.color = null;
+		this.player.stop();
 		this.opened++;
 	}
 
@@ -250,8 +276,22 @@ export class ProjectStore {
 		// Together, so that the panels and the 3D view never disagree.
 		// A model without a triangle count is too broken up to draw; the panels still help.
 		const mesh = snapshot.project.triangles === null ? null : await ipc.modelMesh();
+		const motion = await this.#motionIn(snapshot);
 		this.snapshot = snapshot;
 		this.mesh = mesh;
+		if (motion) this.player.update(motion);
+		else this.player.stop();
+	}
+
+	/** What is being watched, as it is now. Null when it is gone. */
+	async #motionIn({ project }: Snapshot): Promise<Motion | null> {
+		const { watched } = this.player;
+		if (!watched) return null;
+		const { kind, name } = watched;
+		const there =
+			kind === "pose" ? name in project.poses : project.clips.some((c) => c.name === name);
+		// An agent may remove it between the two questions; that is told next.
+		return there ? ipc.motion(watched).catch(() => null) : null;
 	}
 
 	/**
@@ -280,7 +320,8 @@ export class ProjectStore {
 			if (renamed) this.selectedId = renamed[1];
 		}
 		// Nobody can follow a drag and a replay at once, and a replay would hide the drag.
-		if (last.steps.length > 1 && !this.#dragging) {
+		// What is being watched stays on screen too.
+		if (last.steps.length > 1 && !this.#dragging && !this.player.watched) {
 			void this.#replay(last, onScreen, this.#shown);
 			return;
 		}

@@ -39,6 +39,9 @@
 	});
 
 	$effect(() => view?.setModel(project.mesh, project.project?.model.bounds ?? null));
+	$effect(() =>
+		view?.setPlaces(project.player.frame?.parts ?? null, project.player.motion?.bounds ?? null),
+	);
 	$effect(() => view?.setSelection(project.selected));
 	$effect(() => view?.setPoints(project.project?.points ?? []));
 	$effect(() => {
