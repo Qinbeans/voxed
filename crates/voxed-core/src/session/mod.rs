@@ -1,5 +1,6 @@
 //! One open project and the folder it lives in: what the window or an agent works through.
 
+mod checking;
 mod loading;
 mod looking;
 mod parts;
@@ -11,6 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde_json::Value;
 
+pub use checking::{Check, CheckedPart, Loose, VOXEL_METRES};
 pub use looking::{Look, PartFile};
 pub use parts::{PartBrief, PartSummary, PartsBrief, PartsSummary};
 pub use summary::{
@@ -432,6 +434,11 @@ impl Session {
         let editor = self.editor_mut()?;
         let steps = editor.redo(by, steps)?;
         Ok(travelled(editor, steps))
+    }
+
+    /// The whole model, or one part. `voxel_metres` is the side of one voxel.
+    pub fn check(&self, part: Option<&str>, voxel_metres: Option<f64>) -> Result<Check> {
+        checking::check(self.editor()?.current(), part, voxel_metres)
     }
 
     /// `moment` is a clip and a time in it.

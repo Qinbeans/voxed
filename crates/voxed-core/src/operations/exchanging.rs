@@ -279,7 +279,7 @@ fn share_colors(
     let used: HashSet<String> = part
         .shapes
         .iter()
-        .filter_map(|shape| shape.color.clone())
+        .flat_map(|shape| shape.colors().map(str::to_owned))
         .collect();
     let theirs = source.palette.colors.iter();
     let mut names = BTreeMap::new();
@@ -299,9 +299,9 @@ fn share_colors(
             names.insert(color.name.clone(), name);
         }
     }
-    for shape in &mut part.shapes {
-        if let Some(name) = shape.color.as_ref().and_then(|color| names.get(color)) {
-            shape.color = Some(name.clone());
+    for color in part.shapes.iter_mut().flat_map(|shape| shape.colors_mut()) {
+        if let Some(name) = names.get(color) {
+            color.clone_from(name);
         }
     }
     let check = project.palette.check();
@@ -331,7 +331,8 @@ pub fn take_out(
     let mut parts: Vec<Part> = numbers.iter().map(|n| project.parts[*n].clone()).collect();
     let used: HashSet<String> = parts
         .iter()
-        .flat_map(|part| part.shapes.iter().filter_map(|shape| shape.color.clone()))
+        .flat_map(|part| &part.shapes)
+        .flat_map(|shape| shape.colors().map(str::to_owned))
         .collect();
     let mut palette = project.palette.clone();
     if !used.is_empty() {

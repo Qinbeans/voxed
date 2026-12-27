@@ -53,6 +53,17 @@ pub enum Command {
         #[arg(long)]
         details: bool,
     },
+    /// Print a model's size, voxels, triangles, loose voxels and unused colours, as JSON
+    Check {
+        /// A .voxed.json file
+        project: PathBuf,
+        /// Only this part
+        #[arg(long, value_name = "NAME")]
+        part: Option<String>,
+        /// The side of one voxel in metres [default: 0.0025]
+        #[arg(long, value_name = "METRES")]
+        voxel_metres: Option<f64>,
+    },
     /// Write one part to a project file of its own, to be exchanged into others
     SavePart {
         /// A .voxed.json file

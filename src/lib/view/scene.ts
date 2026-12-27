@@ -28,6 +28,7 @@ import {
 	selectionOutline,
 	sizeLabels,
 } from "./overlays";
+import { pixelRatio, snapGrid, wobble } from "./ps1";
 
 // Colours come from the core already shaded, and are shown exactly as they are.
 ColorManagement.enabled = false;
@@ -63,6 +64,10 @@ export class ModelView {
 	/** One mesh for each part, in the project's order. */
 	readonly #model = new Group();
 	readonly #paint = new MeshBasicMaterial({ vertexColors: true });
+	/** The same, wobbling as on a PS1. */
+	readonly #wobbly = new MeshBasicMaterial({ vertexColors: true });
+	readonly #grid = new Vector2();
+	#ps1 = false;
 	/** Where each part stands, or null when all are as modelled. */
 	#places: PartPlaces | null = null;
 	/** Around everything a clip reaches. */
@@ -84,6 +89,7 @@ export class ModelView {
 		this.#renderer = new WebGLRenderer({ canvas, antialias: true });
 		this.#renderer.outputColorSpace = LinearSRGBColorSpace;
 		this.#renderer.setClearColor(BACKGROUND);
+		wobble(this.#wobbly, this.#grid);
 
 		const floor = new GridHelper(64, 8, 0x4a4f59, 0x565c67);
 		floor.rotation.x = Math.PI / 2;
@@ -112,7 +118,7 @@ export class ModelView {
 	setModel(bytes: ArrayBuffer | null, bounds: Bounds | null): void {
 		this.#clearModel();
 		for (const geometry of bytes ? partGeometries(bytes) : []) {
-			const mesh = new Mesh(geometry, this.#paint);
+			const mesh = new Mesh(geometry, this.#ps1 ? this.#wobbly : this.#paint);
 			mesh.matrixAutoUpdate = false;
 			this.#model.add(mesh);
 		}
@@ -148,6 +154,18 @@ export class ModelView {
 		this.#labels = this.#replace(this.#labels, pointLabels(points));
 		this.#showOverlays();
 		this.#redraw();
+	}
+
+	/** Show the model roughly as a PS1 would draw it, or as it is. */
+	setPs1(on: boolean): void {
+		this.#ps1 = on;
+		for (const mesh of this.#model.children) {
+			(mesh as Mesh).material = on ? this.#wobbly : this.#paint;
+		}
+		// Large pixels, not a blur.
+		this.#renderer.domElement.style.imageRendering = on ? "pixelated" : "";
+		this.#showOverlays();
+		this.#resize();
 	}
 
 	/** Point out where an agent did something, for a moment. */
@@ -209,6 +227,7 @@ export class ModelView {
 		cancelAnimationFrame(this.#frame);
 		this.#clearModel();
 		this.#paint.dispose();
+		this.#wobbly.dispose();
 		this.#renderer.dispose();
 	}
 
@@ -229,7 +248,8 @@ export class ModelView {
 	#showOverlays(): void {
 		const visible = this.#places === null;
 		this.#outline.visible = visible;
-		this.#labels.visible = visible;
+		// Unreadable in so few pixels.
+		this.#labels.visible = visible && !this.#ps1;
 		this.#handles.group.visible = visible;
 	}
 
@@ -244,7 +264,10 @@ export class ModelView {
 	#resize(): void {
 		const { clientWidth: width, clientHeight: height } = this.#renderer.domElement;
 		if (width === 0 || height === 0) return;
-		this.#renderer.setPixelRatio(window.devicePixelRatio);
+		const screen = window.devicePixelRatio;
+		const ratio = this.#ps1 ? pixelRatio(height, screen) : screen;
+		snapGrid(width, height, ratio, this.#grid);
+		this.#renderer.setPixelRatio(ratio);
 		this.#renderer.setSize(width, height, false);
 		this.#camera.left = -width / 2;
 		this.#camera.right = width / 2;

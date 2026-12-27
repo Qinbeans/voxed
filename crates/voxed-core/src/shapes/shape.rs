@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{Cell, Geometry, Mirror, Repeat, ShapeSpec};
+use super::{Cell, Geometry, Mirror, Repeat, ShapeSpec, Weather};
 use crate::error::{Error, Result};
 use crate::voxels::Bounds;
 
@@ -30,6 +30,7 @@ pub struct Shape {
     pub mode: Mode,
     /// A palette colour's name; `None` exactly when the shape cuts.
     pub color: Option<String>,
+    pub weather: Weather,
     pub mirror: Mirror,
     pub repeat: Repeat,
     pub geometry: Geometry,
@@ -59,6 +60,17 @@ impl Shape {
             .unwrap_or(bounds)
     }
 
+    /// The names of the palette colours it uses.
+    pub fn colors(&self) -> impl Iterator<Item = &str> {
+        let colors = self.color.iter().chain(&self.weather.colors);
+        colors.map(String::as_str)
+    }
+
+    /// The same, to rename them.
+    pub fn colors_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        self.color.iter_mut().chain(&mut self.weather.colors)
+    }
+
     pub fn work(&self) -> u64 {
         self.geometry.work() * self.mirror.copies().len() as u64 * self.repeat.count as u64
     }
@@ -67,6 +79,13 @@ impl Shape {
         self.geometry.check()?;
         self.mirror.check()?;
         self.repeat.check()?;
+        self.weather.check()?;
+        if self.mode == Mode::Cut && !self.weather.is_none() {
+            return Err(Error::invalid(
+                "a shape that cuts has no weather: leave weather out, or use mode \"add\" or \
+                 \"recolor\"",
+            ));
+        }
         match (self.mode, &self.color) {
             (Mode::Cut, Some(_)) => Err(Error::invalid(
                 "a shape that cuts has no color: leave color out, or use mode \"add\" or \

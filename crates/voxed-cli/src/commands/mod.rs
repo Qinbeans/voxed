@@ -22,6 +22,11 @@ pub fn run(command: Command) -> Result<()> {
             pose,
             details,
         } => project::parts(&project, pose, details),
+        Command::Check {
+            project,
+            part,
+            voxel_metres,
+        } => project::check(&project, part.as_deref(), voxel_metres),
         Command::SavePart {
             project,
             part,

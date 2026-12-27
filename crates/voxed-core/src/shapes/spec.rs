@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     Axis, Block, Cell, Direction, Geometry, Mirror, Mode, Repeat, Section, Shape, Thickness,
+    Weather,
 };
 use crate::error::{Error, Result, list};
 
@@ -73,6 +74,10 @@ pub struct ShapeSpec {
     /// Name of a palette colour. Needed unless mode is "cut".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// Mix a few other colours into it, for wear and dirt, for example {"colors": ["rust",
+    /// "rust-dark"], "amount": 0.2, "seed": 3, "grain": 2}.
+    #[serde(default, skip_serializing_if = "Weather::is_none")]
+    pub weather: Weather,
     /// Lowest corner [x, y, z]: x is right, y away from the viewer, z up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<Cell>,
@@ -143,6 +148,8 @@ pub struct ShapePatch {
     pub mode: Option<Mode>,
     /// Name of a palette colour.
     pub color: Option<String>,
+    /// New weather, replacing all of the old; {} takes it off.
+    pub weather: Option<Weather>,
     /// New lowest corner [x, y, z].
     pub at: Option<Cell>,
     /// New [width (x), depth (y), height (z)].
@@ -213,6 +220,7 @@ impl ShapeSpec {
         keep(kind, "cells", &mut self.cells);
         if self.mode == Mode::Cut {
             self.color = None;
+            self.weather = Weather::default();
         }
     }
 
@@ -292,6 +300,7 @@ impl TryFrom<ShapeSpec> for Shape {
                 id: spec.id.clone().unwrap_or_default(),
                 mode: spec.mode,
                 color: spec.color.clone(),
+                weather: spec.weather.clone(),
                 mirror: spec.mirror,
                 repeat: spec.repeat,
                 geometry,
@@ -319,6 +328,7 @@ impl From<Shape> for ShapeSpec {
             kind,
             mode: shape.mode,
             color: shape.color,
+            weather: shape.weather,
             at: None,
             size: None,
             axis: None,
@@ -382,6 +392,7 @@ impl ShapePatch {
             kind: None,
             mode: None,
             color: None,
+            weather: None,
             at: None,
             size: None,
             axis: None,
@@ -418,6 +429,9 @@ impl ShapePatch {
         }
         set(&mut spec.id, &self.new_id);
         set(&mut spec.color, &self.color);
+        if let Some(weather) = &self.weather {
+            spec.weather.clone_from(weather);
+        }
         set(&mut spec.at, &self.at);
         set(&mut spec.size, &self.size);
         set(&mut spec.axis, &self.axis);

@@ -52,6 +52,12 @@ pub const MAX_THICKNESS: i32 = 32;
 /// Colours: palette index 0 means empty, and the game's loader reads 255 more.
 pub const MAX_COLORS: usize = 255;
 
+/// Colours that one shape's weather mixes in.
+pub const MAX_WEATHER_COLORS: usize = 8;
+
+/// Largest patch of weather.
+pub const MAX_GRAIN: i32 = 16;
+
 /// Longest name of a shape, part, colour or project, in characters.
 pub const MAX_NAME: usize = 64;
 

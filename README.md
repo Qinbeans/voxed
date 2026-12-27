@@ -18,6 +18,10 @@ You need Linux, [Rust](https://rustup.rs) 1.95 or newer, and for the window
 [Node](https://nodejs.org) 24, [pnpm](https://pnpm.io) and
 [Tauri's system packages](https://v2.tauri.app/start/prerequisites/#linux).
 
+Each [release](https://github.com/Qinbeans/VoxEd/releases) has the command line, the window as an
+AppImage and a `.deb`, and their `SHA256SUMS`. They are built on Ubuntu 24.04, so they need a
+system at least as new. To build from source:
+
 ```sh
 cargo build --release              # the command line and MCP server: target/release/voxed
 pnpm install
@@ -34,6 +38,9 @@ target/release/voxed-app crate.voxed.json
 - Click a shape to select it. Arrows move it, cubes resize it, and yellow balls are the ends of a
   line. Escape takes a drag back.
 - Drag to turn the view, right-drag to shift it, scroll to zoom.
+- **PS1** above the view shows the model roughly as the game draws it: 240 lines of pixels, and
+  vertices that snap to those pixels, so edges jump as the view turns or a clip plays. The names of
+  points are left out in it.
 - If the model has poses or clips, choose one in the bar below it. A clip plays, pauses, steps, repeats
   and goes slower there. Go back to **As modelled** to edit.
 - Ctrl+Z, Ctrl+Shift+Z, Ctrl+S, Ctrl+O, Ctrl+N, and Delete do what you expect.
@@ -67,6 +74,31 @@ claude mcp add voxed -- "$PWD/target/release/voxed" mcp --root /path/to/your/mod
 
 The agent can then create a project, add and edit shapes, look at pictures of the result, undo,
 save, and export.
+
+## Weathering
+
+A shape that adds or recolours may have `weather`, which mixes a few palette colours over it:
+
+```json
+{ "weather": { "colors": ["rust", "rust-dark"], "amount": 0.2, "seed": 3, "grain": 2 } }
+```
+
+`amount` is the share of cells that change (default 0.25), and `grain` the side of the patches in
+voxels (default 1). The same seed gives the same pattern every time. The pattern belongs to the
+place: shapes with the same settings match where they meet, and a shape that is moved gets other
+cells. Fine grain costs many triangles, which `check` shows. Agents give it to `add_shape` and
+`edit_shape`, where `{}` takes it off; the window keeps it but cannot change it yet.
+
+## Check a model
+
+`check`, as a tool and a command, tells what is easy to miss in a picture:
+
+- **size** in voxels and in metres, and the number of **voxels** and **triangles** as meshed, also
+  for each part. A voxel is taken to be 0.0025 m, as for Backup's guns, unless `voxel_metres` says
+  otherwise.
+- **loose voxels**: pieces that no face joins to the largest piece of their part, with where they
+  are. Touching by an edge or a corner does not count.
+- **unused colours**: palette colours that no voxel has.
 
 ## Parts and poses
 
@@ -157,6 +189,7 @@ voxed capture gun.voxed.json folded.png --pose folded --hide magazine
 voxed capture gun.voxed.json reload.png --clip reload   # a strip; --at 0.5 for one moment
 voxed capture gun.voxed.json long.png --with barrel=parts/barrel_long.voxed.json
 voxed parts gun.voxed.json --pose folded          # sizes and overlaps; --details for more
+voxed check gun.voxed.json --part magazine        # loose voxels, size, triangles, unused colours
 voxed save-part gun.voxed.json barrel parts/barrel.voxed.json
 voxed export crate.voxed.json crate.vox
 voxed export gun.voxed.json gun.vox --separate    # or --part barrel
@@ -259,6 +292,10 @@ Without `--workspace`, cargo leaves out the window and needs none of Tauri's sys
 - `crates/voxed-cli`: the `voxed` command.
 - `src-tauri`: the window's Rust side, which passes requests on to the core and lets agents join.
 - `src`: what the window shows, in Svelte and three.js. It edits nothing itself.
+
+A release is made by changing the version in the root `Cargo.toml`, the only place it is set, and
+running `cargo check` so that `Cargo.lock` follows. When that reaches `main`, it is built, tagged
+and published.
 
 Drawing is compared with the pictures in `crates/voxed-core/tests/pictures`. After changing it on
 purpose, make new ones and look at them before committing:

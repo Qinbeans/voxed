@@ -63,8 +63,13 @@ fn build_part(part: &Part, bounds: Bounds, palette: &Palette) -> Result<BuiltPar
             Some(name) => palette.index(name)?,
             None => 0,
         };
+        let worn = shape.weather.colors.iter();
+        let worn: Vec<u8> = worn
+            .map(|name| palette.index(name))
+            .collect::<Result<_>>()?;
         let mut count = 0;
         shape.fill(&mut |cell| {
+            let color = shape.weather.pick(cell).map_or(color, |n| worn[n]);
             let Some(old) = grid.get_mut(cell) else {
                 return;
             };

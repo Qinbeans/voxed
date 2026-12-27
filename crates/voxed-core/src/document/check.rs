@@ -186,7 +186,7 @@ impl Project {
             if !ids.insert(shape.id.as_str()) {
                 return Err(taken("shapes", &shape.id));
             }
-            if let Some(color) = &shape.color {
+            for color in shape.colors() {
                 self.palette
                     .index(color)
                     .map_err(|error| error.within(format!("shape {:?}", shape.id)))?;
