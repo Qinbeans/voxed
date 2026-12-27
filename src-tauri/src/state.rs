@@ -1,25 +1,10 @@
-//! The project the window has open.
+//! Opening projects for the window, and errors as it gets them.
 
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
 
 use serde::Serialize;
 use voxed_core::session::Session;
 use voxed_core::{Error, Result};
-
-/// Shared by every command, one at a time.
-pub struct AppSession(Mutex<Session>);
-
-impl AppSession {
-    pub fn new(session: Session) -> Self {
-        Self(Mutex::new(session))
-    }
-
-    /// Projects are replaced whole, so a session left by a panic is still sound.
-    pub fn with<T>(&self, work: impl FnOnce(&mut Session) -> T) -> T {
-        work(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
-    }
-}
 
 /// An error as the frontend gets it.
 #[derive(Debug, Serialize)]
@@ -37,13 +22,10 @@ impl From<Error> for CommandError {
     }
 }
 
-/// The project given on the command line, or an untitled one.
+/// The project given on the command line, or an untitled one that is in no folder yet.
 pub fn first_session(given: Option<&Path>) -> Result<Session> {
     let Some(path) = given else {
-        let home = std::env::home_dir().unwrap_or_else(|| ".".into());
-        let mut session = Session::new(&home)?;
-        session.create_untitled(false)?;
-        return Ok(session);
+        return Session::without_folder();
     };
     open(path)
 }

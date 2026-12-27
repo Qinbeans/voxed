@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use serde::Serialize;
 
 use crate::document::{PaletteColor, Point};
-use crate::editor::Editor;
+use crate::editor::{Editor, Version};
 use crate::shapes::ShapeSpec;
 use crate::voxels::Bounds;
 
@@ -71,20 +71,20 @@ pub struct ProjectSummary {
     pub palette: Vec<ColorSummary>,
 }
 
-pub fn model(editor: &Editor) -> ModelSummary {
-    let grid = &editor.built().grid;
+pub fn model(version: &Version) -> ModelSummary {
+    let grid = &version.built.grid;
     let bounds = grid.filled_bounds();
     ModelSummary {
         voxels: grid.count(),
         bounds,
         size: bounds.map(|bounds| bounds.size()),
-        shapes: editor.project().shapes().count(),
+        shapes: version.project.shapes().count(),
     }
 }
 
-pub fn effects(editor: &Editor) -> impl Iterator<Item = ShapeEffect> {
-    let changed = editor.built().changed.iter();
-    let shapes = editor.project().shapes().zip(changed);
+pub fn effects(version: &Version) -> impl Iterator<Item = ShapeEffect> {
+    let changed = version.built.changed.iter();
+    let shapes = version.project.shapes().zip(changed);
     shapes.map(|(shape, changed)| ShapeEffect {
         id: shape.id.clone(),
         bounds: shape.bounds(),
@@ -96,8 +96,8 @@ pub fn effects(editor: &Editor) -> impl Iterator<Item = ShapeEffect> {
     })
 }
 
-pub fn shapes(editor: &Editor) -> Vec<ShapeSummary> {
-    let shapes = editor.project().shapes().zip(effects(editor)).enumerate();
+pub fn shapes(version: &Version) -> Vec<ShapeSummary> {
+    let shapes = version.project.shapes().zip(effects(version)).enumerate();
     shapes
         .map(|(position, (shape, effect))| {
             let mut spec = ShapeSpec::from(shape.clone());
@@ -121,9 +121,10 @@ pub fn shapes(editor: &Editor) -> Vec<ShapeSummary> {
         .collect()
 }
 
-pub fn project(editor: &Editor, file: Option<PathBuf>) -> ProjectSummary {
-    let project = editor.project();
-    let grid = &editor.built().grid;
+/// `version` is the one to describe: without or with what is being dragged.
+pub fn project(editor: &Editor, version: &Version, file: Option<PathBuf>) -> ProjectSummary {
+    let project = &version.project;
+    let grid = &version.built.grid;
     let mut used = [0; 256];
     grid.filled()
         .for_each(|(_, color)| used[usize::from(color)] += 1);
@@ -132,8 +133,8 @@ pub fn project(editor: &Editor, file: Option<PathBuf>) -> ProjectSummary {
         name: project.name.clone(),
         file,
         unsaved_changes: editor.is_unsaved(),
-        model: model(editor),
-        triangles: editor.mesh().ok().map(|mesh| mesh.triangle_count()),
+        model: model(version),
+        triangles: version.mesh().ok().map(|mesh| mesh.triangle_count()),
         undo_steps: editor.undo_steps(),
         redo_steps: editor.redo_steps(),
         points: project.points.clone(),

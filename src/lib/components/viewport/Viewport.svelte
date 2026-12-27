@@ -1,5 +1,7 @@
 <script lang="ts">
+	import Bot from "@lucide/svelte/icons/bot";
 	import { onMount, untrack } from "svelte";
+	import { fade } from "svelte/transition";
 	import { Button } from "$lib/components/ui/button";
 	import type { Shape } from "$lib/core/types";
 	import { project } from "$lib/stores/project.svelte";
@@ -40,8 +42,11 @@
 	$effect(() => view?.setSelection(project.selected));
 	$effect(() => view?.setPoints(project.project?.points ?? []));
 	$effect(() => {
+		if (project.activity) view?.flash(project.activity.places);
+	});
+	$effect(() => {
 		// Another project, so look at it afresh; edits leave the view where it is.
-		if (project.opened) untrack(() => view)?.look("threeQuarter");
+		if (project.opened) untrack(() => view?.begin(project.project?.unsaved_changes ?? false));
 	});
 
 	/** Escape during a drag takes it back, and does nothing else. */
@@ -69,5 +74,15 @@
 				{strings.view.fit}
 			</Button>
 		</div>
+		{#if project.activity}
+			<p
+				class="pointer-events-none absolute bottom-2 left-2 flex max-w-[80%] items-center gap-1.5 rounded-md bg-background/80 px-2 py-1 text-xs"
+				role="status"
+				transition:fade={{ duration: 200 }}
+			>
+				<Bot class="size-3.5 shrink-0 text-primary" />
+				<span class="truncate">{project.activity.text}</span>
+			</p>
+		{/if}
 	{/if}
 </div>

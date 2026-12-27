@@ -5,8 +5,8 @@ use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::mcp::parameters::Parameters;
-use crate::mcp::server::VoxedMcp;
+use crate::parameters::Parameters;
+use crate::server::VoxedMcp;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -18,7 +18,8 @@ struct CreateProject {
     /// Allow replacing a project that is already there, once this one is saved.
     #[serde(default)]
     overwrite: bool,
-    /// Throw away unsaved changes in the project that is open now.
+    /// Throw away unsaved changes in the project that is open now. Refused while a person has
+    /// it open in the window.
     #[serde(default)]
     discard: bool,
 }
@@ -28,7 +29,8 @@ struct CreateProject {
 struct OpenProject {
     /// A .voxed.json file.
     file: String,
-    /// Throw away unsaved changes in the project that is open now.
+    /// Throw away unsaved changes in the project that is open now. Refused while a person has
+    /// it open in the window.
     #[serde(default)]
     discard: bool,
 }
@@ -44,28 +46,21 @@ struct SaveProject {
     overwrite: bool,
 }
 
-#[tool_router(router = project_tools, vis = "pub(in crate::mcp)")]
+#[tool_router(router = project_tools, vis = "pub(crate)")]
 impl VoxedMcp {
     #[tool(
         description = "Start an empty project with a starter palette and make it the open one. The file is only written by save_project. Returns the project's description, palette included."
     )]
     fn create_project(&self, Parameters(args): Parameters<CreateProject>) -> CallToolResult {
-        self.answer(|session| {
-            session.create(
-                &args.file,
-                args.name.as_deref(),
-                args.overwrite,
-                args.discard,
-            )?;
-            session.describe()
+        self.replace("create_project", args.discard, |session, discard| {
+            session.create(&args.file, args.name.as_deref(), args.overwrite, discard)
         })
     }
 
     #[tool(description = "Open a saved project and make it the open one. Returns its description.")]
     fn open_project(&self, Parameters(args): Parameters<OpenProject>) -> CallToolResult {
-        self.answer(|session| {
-            session.open(&args.file, args.discard)?;
-            session.describe()
+        self.replace("open_project", args.discard, |session, discard| {
+            session.open(&args.file, discard)
         })
     }
 
@@ -73,7 +68,9 @@ impl VoxedMcp {
         description = "Write the open project to its file, as readable JSON. Refuses to replace a file that somebody else changed unless overwrite is true."
     )]
     fn save_project(&self, Parameters(args): Parameters<SaveProject>) -> CallToolResult {
-        self.answer(|session| session.save(args.file.as_deref(), args.overwrite))
+        self.change("save_project", |session| {
+            session.save(args.file.as_deref(), args.overwrite)
+        })
     }
 
     #[tool(

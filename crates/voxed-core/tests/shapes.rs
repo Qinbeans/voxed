@@ -6,7 +6,7 @@ use std::f64::consts::{FRAC_PI_4, FRAC_PI_6};
 
 use common::{model, operations};
 use serde_json::json;
-use voxed_core::editor::Editor;
+use voxed_core::editor::{Author, Editor};
 use voxed_core::error::Kind;
 
 fn count(shape: serde_json::Value) -> usize {
@@ -123,7 +123,7 @@ fn shapes_apply_in_order_and_recolouring_never_fills() {
     assert!(editor.built().grid.filled().all(|(_, color)| color == bone));
 
     let moved = operations(json!([{"op": "reorder_shape", "id": "b", "position": 0}]));
-    editor.apply(&moved).unwrap();
+    editor.apply(Author::Person, &moved).unwrap();
     assert_eq!(filled(&editor).len(), 4);
 }
 
@@ -150,7 +150,9 @@ fn mirroring_reflects_about_edges_and_cell_middles() {
 fn sizes_that_would_exhaust_memory_are_refused() {
     let mut editor = common::editor();
     let mut refuse = |value| {
-        let error = editor.apply(&operations(value)).unwrap_err();
+        let error = editor
+            .apply(Author::Person, &operations(value))
+            .unwrap_err();
         assert!(
             editor.project().shapes().next().is_none(),
             "nothing was kept"
@@ -277,6 +279,6 @@ fn repeats_respect_the_limits() {
     ] {
         let add = operations(json!([{"op": "add_shape", "kind": "box", "color": "rust",
             "at": [0, 0, 0], "size": size, "repeat": repeat}]));
-        assert!(editor.apply(&add).is_err(), "{repeat}");
+        assert!(editor.apply(Author::Person, &add).is_err(), "{repeat}");
     }
 }

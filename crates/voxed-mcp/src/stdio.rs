@@ -1,23 +1,21 @@
-//! `voxed mcp`: a Model Context Protocol server over stdio.
+//! `voxed mcp`: the server over stdio.
 //!
 //! stdout carries the protocol, so nothing else may be printed there. Every path an agent
 //! gives is kept inside one folder by `voxed_core::files::Workspace`.
 
-mod parameters;
-mod server;
-mod tools;
-
 use std::path::Path;
+use std::sync::Arc;
 
 use rmcp::ServiceExt as _;
 use voxed_core::session::Session;
 use voxed_core::{Error, Result};
 
-use server::VoxedMcp;
+use crate::server::VoxedMcp;
+use crate::shared::Shared;
 
 /// Serve on stdin and stdout until the client goes away.
 pub fn serve(root: &Path) -> Result<()> {
-    let server = VoxedMcp::new(Session::new(root)?);
+    let server = VoxedMcp::new(Arc::new(Shared::alone(Session::new(root)?)));
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

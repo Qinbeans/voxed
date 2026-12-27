@@ -4,23 +4,25 @@
 //! The commands with a dialog answer `None` when it was cancelled.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use tauri::{AppHandle, State};
-use tauri_plugin_dialog::DialogExt as _;
+use tauri::{AppHandle, State, Wry};
+use tauri_plugin_dialog::{DialogExt as _, FileDialogBuilder};
 use voxed_core::Error;
 use voxed_core::files::PROJECT_EXTENSION;
 use voxed_core::session::Exported;
+use voxed_mcp::shared::Shared;
 
 use super::Answer;
 use crate::snapshot::Snapshot;
-use crate::state::{AppSession, CommandError, open, split};
+use crate::state::{open, split};
 
 const VOX_EXTENSION: &str = ".vox";
 
 /// `discard` is the person's answer to the question about unsaved changes.
 #[tauri::command(async)]
-pub fn new_project(state: State<'_, AppSession>, discard: bool) -> Answer<Snapshot> {
-    let snapshot = state.with(|session| {
+pub fn new_project(state: State<'_, Arc<Shared>>, discard: bool) -> Answer<Snapshot> {
+    let snapshot = state.opened_by_person(|session| {
         session.create_untitled(discard)?;
         Snapshot::of(session)
     });
@@ -30,18 +32,14 @@ pub fn new_project(state: State<'_, AppSession>, discard: bool) -> Answer<Snapsh
 #[tauri::command(async)]
 pub fn open_project(
     app: AppHandle,
-    state: State<'_, AppSession>,
+    state: State<'_, Arc<Shared>>,
     discard: bool,
 ) -> Answer<Option<Snapshot>> {
     if !discard && state.with(|session| session.has_unsaved_changes()) {
-        return Err(unsaved());
+        return Err(unsaved().into());
     }
-    let folder = state.with(|session| session.folder().to_owned());
-    let picked = app
-        .dialog()
-        .file()
+    let picked = dialog(&app, &state)
         .set_title("Open a project")
-        .set_directory(folder)
         // A filter goes by the last extension only; the core checks the whole name.
         .add_filter("VoxEd project", &["json"])
         .blocking_pick_file();
@@ -51,20 +49,21 @@ pub fn open_project(
     let opened = open(&path)?;
     let snapshot = Snapshot::of(&opened)?;
     // An agent may have changed the project while the dialog was open.
-    state.with(|session| {
+    state.opened_by_person(|session| {
         if session.has_unsaved_changes() && !discard {
             return Err(unsaved());
         }
         *session = opened;
-        Ok(Some(snapshot))
-    })
+        Ok(())
+    })?;
+    Ok(Some(snapshot))
 }
 
 /// Saves where the project is, or asks where when it has no file yet or `choose` is set.
 #[tauri::command(async)]
 pub fn save_project(
     app: AppHandle,
-    state: State<'_, AppSession>,
+    state: State<'_, Arc<Shared>>,
     choose: bool,
 ) -> Answer<Option<Snapshot>> {
     let project = state.with(|session| session.describe())?;
@@ -81,7 +80,7 @@ pub fn save_project(
 }
 
 #[tauri::command(async)]
-pub fn export_model(app: AppHandle, state: State<'_, AppSession>) -> Answer<Option<Exported>> {
+pub fn export_model(app: AppHandle, state: State<'_, Arc<Shared>>) -> Answer<Option<Exported>> {
     let name = state.with(|session| session.describe())?.name;
     let Some(path) = ask_where(&app, &state, &name, VOX_EXTENSION)? else {
         return Ok(None);
@@ -92,21 +91,27 @@ pub fn export_model(app: AppHandle, state: State<'_, AppSession>) -> Answer<Opti
     ))
 }
 
-fn unsaved() -> CommandError {
-    Error::conflict("the project has unsaved changes").into()
+fn unsaved() -> Error {
+    Error::conflict("the project has unsaved changes, so it stays open")
+}
+
+/// A dialog that starts where the project is, or at home when it is nowhere yet.
+fn dialog(app: &AppHandle, state: &Shared) -> FileDialogBuilder<Wry> {
+    let folder = state.with(|session| session.folder().map(ToOwned::to_owned));
+    let builder = app.dialog().file();
+    match folder.or_else(std::env::home_dir) {
+        Some(folder) => builder.set_directory(folder),
+        None => builder,
+    }
 }
 
 fn ask_where(
     app: &AppHandle,
-    state: &AppSession,
+    state: &Shared,
     name: &str,
     extension: &str,
 ) -> Answer<Option<PathBuf>> {
-    let folder = state.with(|session| session.folder().to_owned());
-    let picked = app
-        .dialog()
-        .file()
-        .set_directory(folder)
+    let picked = dialog(app, state)
         .set_file_name(format!("{name}{extension}"))
         .blocking_save_file();
     let Some(path) = picked.and_then(|path| path.into_path().ok()) else {

@@ -8,6 +8,7 @@
 
 	const selected = $derived(shape.id === project.selectedId);
 	const idle = $derived(shape.changed_voxels === 0);
+	const byAgent = $derived(project.activity?.shapes.includes(shape.id) ?? false);
 	/** Shapes that cut have no colour. */
 	const swatch = $derived(project.palette.find(({ name }) => name === shape.color)?.color);
 
@@ -23,7 +24,9 @@
 	type="button"
 	class={[
 		"flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+		"transition-colors duration-700",
 		selected && "bg-muted font-medium",
+		byAgent && "bg-primary/25 duration-0",
 	]}
 	aria-pressed={selected}
 	title={idle ? strings.shapes.noEffect : undefined}

@@ -10,7 +10,7 @@ pub use summary::{ColorSummary, ModelSummary, ProjectSummary, ShapeEffect, Shape
 
 use crate::config::limits::MAX_PROJECT_BYTES;
 use crate::document::{Point, Project};
-use crate::editor::Editor;
+use crate::editor::{Author, Editor};
 use crate::error::{Error, Result};
 use crate::export::{VoxFile, in_file, to_points_file, to_vox};
 use crate::files::{PROJECT_EXTENSION, Workspace, from_text, to_text};
@@ -22,7 +22,8 @@ const POINTS_EXTENSION: &str = ".points.json";
 const PICTURE_EXTENSION: &str = ".png";
 
 pub struct Session {
-    workspace: Workspace,
+    /// `None` until a person has chosen a folder, by saving or opening something.
+    workspace: Option<Workspace>,
     open: Option<Open>,
 }
 
@@ -74,13 +75,23 @@ pub struct Exported {
 impl Session {
     pub fn new(folder: &Path) -> Result<Self> {
         Ok(Self {
-            workspace: Workspace::open(folder)?,
+            workspace: Some(Workspace::open(folder)?),
             open: None,
         })
     }
 
-    pub fn folder(&self) -> &Path {
-        self.workspace.root()
+    /// An untitled project that is in no folder yet, so nothing can be read or written.
+    pub fn without_folder() -> Result<Self> {
+        let mut session = Self {
+            workspace: None,
+            open: None,
+        };
+        session.create_untitled(true)?;
+        Ok(session)
+    }
+
+    pub fn folder(&self) -> Option<&Path> {
+        self.workspace.as_ref().map(Workspace::root)
     }
 
     /// Start an empty project. Nothing is written until it is saved.
@@ -92,11 +103,12 @@ impl Session {
         discard: bool,
     ) -> Result<()> {
         self.refuse_unsaved(discard)?;
-        let path = self.workspace.resolve(file, PROJECT_EXTENSION)?;
-        let on_disk = if !self.workspace.exists(&path) {
+        let workspace = self.workspace()?;
+        let path = workspace.resolve(file, PROJECT_EXTENSION)?;
+        let on_disk = if !workspace.exists(&path) {
             None
         } else if overwrite {
-            Some(self.workspace.read_text(&path, MAX_PROJECT_BYTES)?)
+            Some(workspace.read_text(&path, MAX_PROJECT_BYTES)?)
         } else {
             return Err(Error::conflict(format!(
                 "{} already exists: use open_project to work on it, another file name, or \
@@ -126,8 +138,9 @@ impl Session {
 
     pub fn open(&mut self, file: &str, discard: bool) -> Result<()> {
         self.refuse_unsaved(discard)?;
-        let path = self.workspace.resolve(file, PROJECT_EXTENSION)?;
-        let text = self.workspace.read_text(&path, MAX_PROJECT_BYTES)?;
+        let workspace = self.workspace()?;
+        let path = workspace.resolve(file, PROJECT_EXTENSION)?;
+        let text = workspace.read_text(&path, MAX_PROJECT_BYTES)?;
         let project = from_text(&text).map_err(|error| error.within(path.display()))?;
         self.open = Some(Open {
             editor: Editor::opened(project)?,
@@ -137,10 +150,11 @@ impl Session {
         Ok(())
     }
 
-    /// Write the project, to a new file if one is given, which it then belongs to.
+    /// Write the project, to a new file if one is given, which it then belongs to. What is
+    /// being dragged at that moment is not in it.
     pub fn save(&mut self, file: Option<&str>, overwrite: bool) -> Result<Written> {
-        let (workspace, open) = self.parts()?;
-        open.editor.finish_trial(true);
+        let open = self.open.as_mut().ok_or_else(nothing_open)?;
+        let workspace = self.workspace.as_ref().ok_or_else(no_folder)?;
         let (path, expected) = match file {
             None => {
                 let path = open.path.clone().ok_or_else(|| {
@@ -188,7 +202,7 @@ impl Session {
     pub fn save_in(&mut self, folder: &Path, file: &str) -> Result<Written> {
         let workspace = Workspace::open(folder)?;
         workspace.resolve(file, PROJECT_EXTENSION)?;
-        let old = std::mem::replace(&mut self.workspace, workspace);
+        let old = self.workspace.replace(workspace);
         // The person has already agreed to replace a file that is there.
         let written = self.save(Some(file), true);
         if written.is_err() {
@@ -203,45 +217,63 @@ impl Session {
 
     /// See [`Editor::try_out`].
     pub fn try_out(&mut self, operations: &[Operation]) -> Result<()> {
-        self.parts()?.1.editor.try_out(operations)
+        self.editor_mut()?.try_out(operations)
     }
 
     pub fn finish_trial(&mut self, keep: bool) -> Result<()> {
-        self.parts()?.1.editor.finish_trial(keep);
+        self.editor_mut()?.finish_trial(keep);
         Ok(())
     }
 
     pub fn describe(&self) -> Result<ProjectSummary> {
-        let open = self.current()?;
-        let file = open.path.as_ref().map(|path| self.workspace.absolute(path));
-        Ok(summary::project(&open.editor, file))
+        let editor = self.editor()?;
+        Ok(summary::project(editor, editor.current(), self.file()?))
     }
 
     pub fn shapes(&self) -> Result<Vec<ShapeSummary>> {
-        Ok(summary::shapes(&self.current()?.editor))
+        Ok(summary::shapes(self.editor()?.current()))
     }
 
-    pub fn apply(&mut self, operations: &[Operation]) -> Result<Edited> {
-        let (_, open) = self.parts()?;
-        let ids = open.editor.apply(operations)?;
-        let effects = summary::effects(&open.editor);
+    /// Like [`Self::describe`] and [`Self::shapes`], with what is being dragged: for the window.
+    pub fn describe_shown(&self) -> Result<(ProjectSummary, Vec<ShapeSummary>)> {
+        let editor = self.editor()?;
+        let shown = editor.shown();
+        let mut project = summary::project(editor, shown, self.file()?);
+        project.unsaved_changes |= editor.is_dragging();
+        Ok((project, summary::shapes(shown)))
+    }
+
+    /// The open project's file, once it has one.
+    fn file(&self) -> Result<Option<PathBuf>> {
+        let path = self.current()?.path.as_ref();
+        let workspace = self.workspace.as_ref();
+        Ok(path
+            .zip(workspace)
+            .map(|(path, workspace)| workspace.absolute(path)))
+    }
+
+    pub fn apply(&mut self, by: Author, operations: &[Operation]) -> Result<Edited> {
+        let editor = self.editor_mut()?;
+        let ids = editor.apply(by, operations)?;
+        let effects = summary::effects(editor.current());
         let shapes = effects.filter(|effect| ids.contains(&effect.id)).collect();
         Ok(Edited {
             shapes,
-            model: summary::model(&open.editor),
+            model: summary::model(editor.current()),
         })
     }
 
-    pub fn undo(&mut self, steps: usize) -> Result<Travelled> {
-        let (_, open) = self.parts()?;
-        let steps = open.editor.undo(steps)?;
-        Ok(travelled(&open.editor, steps))
+    /// See [`Editor::undo`] for what an agent may undo.
+    pub fn undo(&mut self, by: Author, steps: usize) -> Result<Travelled> {
+        let editor = self.editor_mut()?;
+        let steps = editor.undo(by, steps)?;
+        Ok(travelled(editor, steps))
     }
 
-    pub fn redo(&mut self, steps: usize) -> Result<Travelled> {
-        let (_, open) = self.parts()?;
-        let steps = open.editor.redo(steps)?;
-        Ok(travelled(&open.editor, steps))
+    pub fn redo(&mut self, by: Author, steps: usize) -> Result<Travelled> {
+        let editor = self.editor_mut()?;
+        let steps = editor.redo(by, steps)?;
+        Ok(travelled(editor, steps))
     }
 
     pub fn capture(&self, options: &PictureOptions) -> Result<Picture> {
@@ -260,7 +292,7 @@ impl Session {
     }
 
     pub fn export_vox(&self, file: &str) -> Result<Exported> {
-        self.export_vox_into(&self.workspace, file)
+        self.export_vox_into(self.workspace()?, file)
     }
 
     /// Export into another folder, for a person who chose one.
@@ -297,10 +329,11 @@ impl Session {
     }
 
     fn write(&self, file: &str, extension: &str, bytes: &[u8]) -> Result<Written> {
-        let path = self.workspace.resolve(file, extension)?;
-        let replaced = self.workspace.write(&path, bytes)?;
+        let workspace = self.workspace()?;
+        let path = workspace.resolve(file, extension)?;
+        let replaced = workspace.write(&path, bytes)?;
         Ok(Written {
-            file: self.workspace.absolute(&path),
+            file: workspace.absolute(&path),
             replaced,
         })
     }
@@ -309,9 +342,13 @@ impl Session {
         self.open.as_ref().ok_or_else(nothing_open)
     }
 
-    fn parts(&mut self) -> Result<(&Workspace, &mut Open)> {
+    fn editor_mut(&mut self) -> Result<&mut Editor> {
         let open = self.open.as_mut().ok_or_else(nothing_open)?;
-        Ok((&self.workspace, open))
+        Ok(&mut open.editor)
+    }
+
+    fn workspace(&self) -> Result<&Workspace> {
+        self.workspace.as_ref().ok_or_else(no_folder)
     }
 
     /// Whether opening something else would lose work.
@@ -319,7 +356,7 @@ impl Session {
         self.open.as_ref().is_some_and(|open| {
             // A project that was only just created has nothing in it to lose.
             let touched = open.editor.undo_steps() + open.editor.redo_steps() > 0;
-            touched && open.editor.is_unsaved()
+            touched && open.editor.is_unsaved() || open.editor.is_dragging()
         })
     }
 
@@ -346,10 +383,17 @@ fn travelled(editor: &Editor, steps: Vec<String>) -> Travelled {
         steps,
         undo_left: editor.undo_steps(),
         redo_left: editor.redo_steps(),
-        model: summary::model(editor),
+        model: summary::model(editor.current()),
     }
 }
 
 fn nothing_open() -> Error {
     Error::conflict("no project is open: use create_project or open_project first")
+}
+
+fn no_folder() -> Error {
+    Error::conflict(
+        "this project has no folder yet, so there is nowhere to read or write files: ask the \
+         person in the window to save it once",
+    )
 }

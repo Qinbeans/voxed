@@ -16,14 +16,12 @@ path = "src/main.rs"
 
 [dependencies]
 voxed-core = { workspace = true }
-base64 = "0.23"
+voxed-mcp = { workspace = true, features = ["stdio"] }
 clap = { version = "4", features = ["derive"] }
-rmcp = { version = "3.8.0", features = ["server", "transport-io", "macros"] }
-schemars = "1.2.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]
+base64 = "0.23"
 png = "0.18.1"
 tempfile = "3.27.0"

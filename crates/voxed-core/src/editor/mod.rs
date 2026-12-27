@@ -1,40 +1,42 @@
 //! An open project: its voxels, its history, and whether it needs saving.
 
 mod history;
-
-use std::cell::OnceCell;
+mod version;
 
 use crate::config::limits::MAX_BATCH;
 use crate::document::Project;
 use crate::error::{Error, Result, list};
-use crate::mesh::{Mesh, mesh};
+use crate::mesh::Mesh;
 use crate::operations::{Operation, apply};
-use crate::voxels::{Built, build};
+use crate::voxels::Built;
 use history::History;
 
+pub use history::Author;
+pub use version::Version;
+
 pub struct Editor {
-    project: Project,
-    built: Built,
-    /// Made when first asked for.
-    mesh: OnceCell<Result<Mesh>>,
+    current: Version,
+    /// What a person is dragging, on top of `current`.
+    trial: Option<Trial>,
     history: History,
     /// The project as last saved; `None` when it never was.
     saved: Option<Project>,
-    /// While something is being tried out: the project as it was before.
-    before_trial: Option<Project>,
+}
+
+/// Changes that are shown but not made yet.
+struct Trial {
+    operations: Vec<Operation>,
+    shown: Version,
 }
 
 impl Editor {
     /// A project that is not on disk yet.
     pub fn new(project: Project) -> Result<Self> {
-        project.check()?;
         Ok(Self {
-            built: build(&project)?,
-            mesh: OnceCell::new(),
-            project,
+            current: Version::of(project)?,
+            trial: None,
             history: History::default(),
             saved: None,
-            before_trial: None,
         })
     }
 
@@ -45,91 +47,132 @@ impl Editor {
         Ok(editor)
     }
 
+    /// The project without a drag that is still going on.
+    pub fn current(&self) -> &Version {
+        &self.current
+    }
+
+    /// The project as the window shows it, a drag included.
+    pub fn shown(&self) -> &Version {
+        self.trial
+            .as_ref()
+            .map_or(&self.current, |trial| &trial.shown)
+    }
+
+    pub fn is_dragging(&self) -> bool {
+        self.trial.is_some()
+    }
+
     pub fn project(&self) -> &Project {
-        &self.project
+        &self.current.project
     }
 
     pub fn built(&self) -> &Built {
-        &self.built
+        &self.current.built
     }
 
     pub fn mesh(&self) -> Result<&Mesh> {
-        let made = self.mesh.get_or_init(|| mesh(&self.built.grid));
-        made.as_ref().map_err(Clone::clone)
+        self.current.mesh()
     }
 
     pub fn mark_saved(&mut self) {
-        self.saved = Some(self.project.clone());
+        self.saved = Some(self.current.project.clone());
     }
 
     /// Give the project a name for good: undoing does not bring the old one back.
     pub fn rename(&mut self, name: &str) -> Result<()> {
-        self.finish_trial(true);
-        let mut renamed = self.project.clone();
+        let mut renamed = self.current.project.clone();
         renamed.name = name.to_owned();
         renamed.check()?;
-        self.project = renamed;
-        for project in self.history.projects_mut() {
+        self.current.project = renamed;
+        let trial = self.trial.iter_mut().map(|trial| &mut trial.shown.project);
+        for project in self.history.projects_mut().chain(trial) {
             project.name = name.to_owned();
         }
         Ok(())
     }
 
     pub fn is_unsaved(&self) -> bool {
-        self.saved.as_ref() != Some(&self.project)
+        self.saved.as_ref() != Some(&self.current.project)
     }
 
     /// Carry out operations together or not at all, as one undo step. Returns the ids of the
     /// shapes they were about, without repeats.
-    pub fn apply(&mut self, operations: &[Operation]) -> Result<Vec<String>> {
-        self.finish_trial(true);
-        let next = Next::after(&self.project, operations)?;
-        let before = self.replace(next.project, next.built);
-        self.history.record(label(operations), before);
+    pub fn apply(&mut self, by: Author, operations: &[Operation]) -> Result<Vec<String>> {
+        let next = Next::after(&self.current.project, operations)?;
+        let before = std::mem::replace(&mut self.current, next.version);
+        self.history.record(by, label(operations), before.project);
+        self.carry_trial_over();
         Ok(next.ids)
     }
 
     /// Show what operations would do, while a handle is being dragged. Each trial starts again
-    /// from the project as it was before the first, and none is a step in the history until
+    /// from the project without the last one, and none is a step in the history until
     /// [`Self::finish_trial`].
     pub fn try_out(&mut self, operations: &[Operation]) -> Result<()> {
-        let start = self.before_trial.as_ref().unwrap_or(&self.project);
-        let next = Next::after(start, operations)?;
-        let shown = self.replace(next.project, next.built);
-        self.before_trial.get_or_insert(shown);
+        let next = Next::after(&self.current.project, operations)?;
+        self.trial = Some(Trial {
+            operations: operations.to_vec(),
+            shown: next.version,
+        });
         Ok(())
     }
 
-    /// Keep what the last trial showed as one undo step, or go back to before it.
+    /// Make what the last trial showed, as one undo step, or drop it.
     pub fn finish_trial(&mut self, keep: bool) {
-        let Some(before) = self.before_trial.take() else {
+        let Some(trial) = self.trial.take().filter(|_| keep) else {
             return;
         };
-        if !keep {
-            // It was built once already, so it can be built again.
-            if let Ok(built) = build(&before) {
-                self.replace(before, built);
-            }
-        } else if before != self.project {
-            self.history.record("drag".to_owned(), before);
+        if trial.shown.project != self.current.project {
+            let before = std::mem::replace(&mut self.current, trial.shown);
+            self.history
+                .record(Author::Person, "drag".to_owned(), before.project);
         }
     }
 
-    /// Returns the project there was.
-    fn replace(&mut self, project: Project, built: Built) -> Project {
-        self.built = built;
-        self.mesh = OnceCell::new();
-        std::mem::replace(&mut self.project, project)
+    /// Somebody changed the project during a drag: go on dragging in the new one. If the drag
+    /// is no longer possible there, because its shape is gone, it ends.
+    fn carry_trial_over(&mut self) {
+        self.trial = self.trial.take().and_then(|trial| {
+            let next = Next::after(&self.current.project, &trial.operations).ok()?;
+            Some(Trial {
+                shown: next.version,
+                ..trial
+            })
+        });
     }
 
     /// Go back up to `steps` changes. Returns what was undone, latest first.
-    pub fn undo(&mut self, steps: usize) -> Result<Vec<String>> {
-        self.travel(steps, History::undo, "undo")
+    ///
+    /// A person may take back anything. An agent stops at the first change that a person
+    /// made: it cannot know whether that is still wanted.
+    pub fn undo(&mut self, by: Author, steps: usize) -> Result<Vec<String>> {
+        self.travel(steps, "undo", |history, project| {
+            let theirs = by == Author::Agent && history.next_undo()?.by == Author::Person;
+            Some(if theirs {
+                Err(Error::conflict(
+                    "the last change was made by the person in the window, so it is theirs to \
+                     undo: change what you made with an edit instead, or ask them",
+                ))
+            } else {
+                Ok(history.undo(by, project)?)
+            })
+        })
     }
 
-    /// Bring back up to `steps` undone changes.
-    pub fn redo(&mut self, steps: usize) -> Result<Vec<String>> {
-        self.travel(steps, History::redo, "redo")
+    /// Bring back up to `steps` undone changes. An agent cannot bring back what a person undid.
+    pub fn redo(&mut self, by: Author, steps: usize) -> Result<Vec<String>> {
+        self.travel(steps, "redo", |history, project| {
+            let theirs = by == Author::Agent && history.next_redo()?.by == Author::Person;
+            Some(if theirs {
+                Err(Error::conflict(
+                    "the person in the window undid this, so they do not want it: ask them \
+                     before making it again",
+                ))
+            } else {
+                Ok(history.redo(project)?)
+            })
+        })
     }
 
     pub fn undo_steps(&self) -> usize {
@@ -143,33 +186,33 @@ impl Editor {
     fn travel(
         &mut self,
         steps: usize,
-        step: fn(&mut History, &mut Project) -> Option<String>,
         what: &str,
+        step: impl Fn(&mut History, &mut Project) -> Option<Result<String>>,
     ) -> Result<Vec<String>> {
-        self.finish_trial(true);
         if steps == 0 {
             return Err(Error::invalid("steps must be at least 1"));
         }
+        let mut project = self.current.project.clone();
         let mut labels = Vec::new();
         while labels.len() < steps {
-            let Some(label) = step(&mut self.history, &mut self.project) else {
-                break;
-            };
-            labels.push(label);
+            match step(&mut self.history, &mut project) {
+                Some(Ok(label)) => labels.push(label),
+                Some(Err(refused)) if labels.is_empty() => return Err(refused),
+                Some(Err(_)) | None => break,
+            }
         }
         if labels.is_empty() {
             return Err(Error::conflict(format!("there is nothing to {what}")));
         }
-        self.built = build(&self.project)?;
-        self.mesh = OnceCell::new();
+        self.current = Version::of(project)?;
+        self.carry_trial_over();
         Ok(labels)
     }
 }
 
 /// A project after some operations, before anything depends on it.
 struct Next {
-    project: Project,
-    built: Built,
+    version: Version,
     /// The shapes the operations were about.
     ids: Vec<String>,
 }
@@ -197,8 +240,6 @@ impl Next {
             })?;
             touched.extend(id);
         }
-        project.check()?;
-        let built = build(&project)?;
 
         // An id may have been removed or renamed later in the same batch.
         let mut ids: Vec<String> = Vec::new();
@@ -208,8 +249,7 @@ impl Next {
             }
         }
         Ok(Self {
-            project,
-            built,
+            version: Version::of(project)?,
             ids,
         })
     }

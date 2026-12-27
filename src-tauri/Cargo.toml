@@ -18,6 +18,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 voxed-core = { workspace = true }
+voxed-mcp = { workspace = true, features = ["http"] }
 log = "0.4.34"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

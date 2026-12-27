@@ -5,11 +5,10 @@ mod project;
 use voxed_core::Result;
 
 use crate::cli::Command;
-use crate::mcp;
 
 pub fn run(command: Command) -> Result<()> {
     match command {
-        Command::Mcp { root } => mcp::serve(&root),
+        Command::Mcp { root } => voxed_mcp::stdio::serve(&root),
         Command::Describe { project } => project::describe(&project),
         Command::Capture {
             project,

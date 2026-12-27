@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 use voxed_core::document::Project;
-use voxed_core::editor::Editor;
+use voxed_core::editor::{Author, Editor};
 use voxed_core::operations::Operation;
 
 pub fn editor() -> Editor {
@@ -19,7 +19,7 @@ pub fn operations(value: Value) -> Vec<Operation> {
 
 pub fn model(value: Value) -> Editor {
     let mut editor = editor();
-    editor.apply(&operations(value)).unwrap();
+    editor.apply(Author::Person, &operations(value)).unwrap();
     editor
 }
 

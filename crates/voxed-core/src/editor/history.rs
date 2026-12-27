@@ -5,8 +5,18 @@ use std::collections::VecDeque;
 use crate::config::limits::MAX_HISTORY;
 use crate::document::Project;
 
-struct Step {
-    label: String,
+/// Who made a change. There is one history for everybody, in the order things were done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Author {
+    Person,
+    Agent,
+}
+
+pub struct Step {
+    pub label: String,
+    /// Who made it, or who took it back once it is undone.
+    pub by: Author,
+    made_by: Author,
     /// The project on the other side of this step.
     project: Project,
 }
@@ -19,10 +29,12 @@ pub struct History {
 
 impl History {
     /// Remember the project as it was before a change. Whatever was undone is gone.
-    pub fn record(&mut self, label: String, before: Project) {
+    pub fn record(&mut self, by: Author, label: String, before: Project) {
         self.redo.clear();
         self.undo.push_back(Step {
             label,
+            by,
+            made_by: by,
             project: before,
         });
         if self.undo.len() > MAX_HISTORY {
@@ -30,9 +42,18 @@ impl History {
         }
     }
 
-    pub fn undo(&mut self, project: &mut Project) -> Option<String> {
+    pub fn next_undo(&self) -> Option<&Step> {
+        self.undo.back()
+    }
+
+    pub fn next_redo(&self) -> Option<&Step> {
+        self.redo.last()
+    }
+
+    pub fn undo(&mut self, by: Author, project: &mut Project) -> Option<String> {
         let mut step = self.undo.pop_back()?;
         std::mem::swap(project, &mut step.project);
+        step.by = by;
         let label = step.label.clone();
         self.redo.push(step);
         Some(label)
@@ -41,6 +62,7 @@ impl History {
     pub fn redo(&mut self, project: &mut Project) -> Option<String> {
         let mut step = self.redo.pop()?;
         std::mem::swap(project, &mut step.project);
+        step.by = step.made_by;
         let label = step.label.clone();
         self.undo.push_back(step);
         Some(label)

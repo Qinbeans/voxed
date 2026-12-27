@@ -1,11 +1,29 @@
 import { toast } from "svelte-sonner";
+import { describe, touched } from "$lib/core/agentChanges";
 import { messageOf } from "$lib/core/errors";
 import * as ipc from "$lib/core/ipc";
-import type { Operation, Shape, Snapshot, Vec3 } from "$lib/core/types";
+import type { AgentChange, Bounds, Operation, Shape, Snapshot, Vec3 } from "$lib/core/types";
 import { strings } from "$lib/strings/en";
 
 /** The answer to "Save your changes?". */
 export type UnsavedAnswer = "save" | "discard" | "cancel";
+
+/** What an agent just did, shown for a moment. */
+export interface Activity {
+	text: string;
+	shapes: string[];
+	places: Bounds[];
+}
+
+/** How long to say what an agent did, in milliseconds. */
+const TELL_TIME = 4000;
+/** A batch is replayed at this pace, or faster so that all of it takes no longer than this. */
+const STEP_TIME = 180;
+const REPLAY_TIME = 2500;
+/** What a new shape gets until a colour is chosen: a mid grey in the starter palette. */
+const FIRST_COLOR = "steel";
+
+const pause = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
 
 /**
  * What the Rust side last said about the project, and which shape is selected. It asks for
@@ -22,6 +40,8 @@ export class ProjectStore {
 	asking = $state(false);
 	/** Goes up when another project is shown, so that the view can fit it. */
 	opened = $state(0);
+	/** What an agent just did. */
+	activity = $state.raw<Activity | null>(null);
 
 	readonly project = $derived(this.snapshot?.project ?? null);
 	/** Whether there is work to lose. A new project without a single change has none. */
@@ -35,12 +55,22 @@ export class ProjectStore {
 	);
 	readonly palette = $derived(this.project?.palette ?? []);
 	readonly activeColor = $derived(
-		this.palette.find((color) => color.name === this.color) ?? this.palette[0] ?? null,
+		this.palette.find((color) => color.name === this.color) ??
+			this.palette.find((color) => color.name === FIRST_COLOR) ??
+			this.palette[0] ??
+			null,
 	);
 
 	/** Requests wait for each other, so that answers arrive in the order of the questions. */
 	#last: Promise<unknown> = Promise.resolve();
 	#trial: Operation[] | null = null;
+	#dragging = false;
+	#talking = false;
+	/** Changes by agents that are not on screen yet. */
+	#news: AgentChange[] = [];
+	/** Goes up with everything shown, which ends a replay of something older. */
+	#shown = 0;
+	#quiet: ReturnType<typeof setTimeout> | undefined;
 	#answer: ((answer: UnsavedAnswer) => void) | null = null;
 
 	async load(): Promise<void> {
@@ -77,6 +107,7 @@ export class ProjectStore {
 
 	/** Show where a drag has got to. Steps that come in faster than they are drawn are skipped. */
 	tryOut(...operations: Operation[]): void {
+		this.#dragging = true;
 		const waiting = this.#trial !== null;
 		this.#trial = operations;
 		if (waiting) return;
@@ -93,42 +124,51 @@ export class ProjectStore {
 	}
 
 	finishTrial(keep: boolean): Promise<boolean> {
+		this.#dragging = false;
 		return this.#show(() => ipc.finishTrial(keep));
 	}
 
 	async newProject(): Promise<void> {
-		if (!(await this.settleUnsaved())) return;
-		if (await this.#show(() => ipc.newProject(true))) this.#startAfresh();
+		const leave = await this.#leave();
+		if (leave && (await this.#show(() => ipc.newProject(leave.discard)))) this.#startAfresh();
 	}
 
 	async openProject(): Promise<void> {
-		if (!(await this.settleUnsaved())) return;
-		if (await this.#show(() => ipc.openProject(true))) this.#startAfresh();
+		const leave = await this.#leave();
+		if (leave && (await this.#talk(() => ipc.openProject(leave.discard)))) this.#startAfresh();
 	}
 
 	/** Resolves to whether it was saved. */
 	async save(choose = false): Promise<boolean> {
-		const saved = await this.#show(() => ipc.saveProject(choose));
+		const saved = await this.#talk(() => ipc.saveProject(choose));
 		if (saved) toast.success(strings.messages.saved);
 		return saved;
 	}
 
 	async exportModel(): Promise<void> {
-		const exported = await this.#ask(ipc.exportModel);
+		const exported = await this.#dialog(ipc.exportModel);
 		if (exported) toast.success(strings.messages.exported(exported.file));
 	}
 
 	/** Before the project goes away: resolves to whether it may. */
 	async settleUnsaved(): Promise<boolean> {
-		if (!this.unsaved) return true;
+		return (await this.#leave()) !== null;
+	}
+
+	/**
+	 * Null when the project is to stay. `discard` only when the person said so: an agent may
+	 * change something after the question, and that is refused rather than lost.
+	 */
+	async #leave(): Promise<{ discard: boolean } | null> {
+		if (!this.unsaved) return { discard: false };
 		// Already asked, for instance by closing the window twice.
-		if (this.asking) return false;
+		if (this.asking) return null;
 		this.asking = true;
 		const answer = await new Promise<UnsavedAnswer>((resolve) => {
 			this.#answer = resolve;
 		});
-		if (answer === "save") return this.save();
-		return answer === "discard";
+		if (answer === "save") return (await this.save()) ? { discard: false } : null;
+		return answer === "discard" ? { discard: true } : null;
 	}
 
 	answerUnsaved(answer: UnsavedAnswer): void {
@@ -150,9 +190,31 @@ export class ProjectStore {
 	}
 
 	/** Undefined when it failed, which the person has then been told. */
-	async #ask<T>(work: () => Promise<T>): Promise<T | undefined> {
+	#ask<T>(work: () => Promise<T>): Promise<T | undefined> {
+		return this.#try(() => this.#queue(work));
+	}
+
+	/**
+	 * Something with a file dialog. It does not hold up what agents do meanwhile, so its answer
+	 * may be old by the time it comes, and the project is asked for again.
+	 */
+	async #talk(work: () => Promise<Snapshot | null>): Promise<boolean> {
+		return (await this.#dialog(work)) ? this.#show(ipc.snapshot) : false;
+	}
+
+	/** One file dialog at a time. */
+	async #dialog<T>(work: () => Promise<T>): Promise<T | undefined> {
+		if (this.#talking) return undefined;
+		this.#talking = true;
+		await this.#last;
+		const answer = await this.#try(work);
+		this.#talking = false;
+		return answer;
+	}
+
+	async #try<T>(work: () => Promise<T>): Promise<T | undefined> {
 		try {
-			return await this.#queue(work);
+			return await work();
 		} catch (error) {
 			toast.error(messageOf(error));
 			return undefined;
@@ -170,11 +232,81 @@ export class ProjectStore {
 	}
 
 	async #accept(snapshot: Snapshot): Promise<void> {
+		this.#shown++;
 		// Together, so that the panels and the 3D view never disagree.
 		// A model without a triangle count is too broken up to draw; the panels still help.
 		const mesh = snapshot.project.triangles === null ? null : await ipc.modelMesh();
 		this.snapshot = snapshot;
 		this.mesh = mesh;
+	}
+
+	/**
+	 * An agent changed the project. The panels, the view and the selection follow; where one
+	 * looks from stays. Changes that come faster than they can be shown are shown together.
+	 */
+	agentChanged(change: AgentChange): void {
+		this.#news.push(change);
+		if (this.#news.length > 1) return;
+		void this.#queue(() => this.#catchUp()).catch((error) => toast.error(messageOf(error)));
+	}
+
+	async #catchUp(): Promise<void> {
+		// Taken before asking, as news that comes later may not be in the answer.
+		const news = this.#news;
+		this.#news = [];
+		const snapshot = await ipc.snapshot();
+		const before = this.shapes;
+		const last = news[news.length - 1];
+		const onScreen = news.some(({ opened }) => opened) ? null : this.mesh;
+		await this.#accept(snapshot);
+
+		for (const { opened, difference } of news) {
+			if (opened) this.#startAfresh();
+			const renamed = difference.renamed.find(([old]) => old === this.selectedId);
+			if (renamed) this.selectedId = renamed[1];
+		}
+		// Nobody can follow a drag and a replay at once, and a replay would hide the drag.
+		if (last.steps.length > 1 && !this.#dragging) {
+			void this.#replay(last, onScreen, this.#shown);
+			return;
+		}
+		const text = describe(last);
+		if (!text) return;
+		const gone = new Set(news.flatMap(({ difference }) => difference.removed));
+		const places = before.filter(({ id }) => gone.has(id)).map(({ bounds }) => bounds);
+		this.#tell(text, news.flatMap(touched), last.opened ? [] : places);
+	}
+
+	/**
+	 * Show a batch being built, although it is all there already. Ends as soon as there is
+	 * anything newer to show.
+	 */
+	async #replay(change: AgentChange, start: ArrayBuffer | null, shown: number): Promise<void> {
+		const end = this.mesh;
+		const time = Math.min(STEP_TIME, REPLAY_TIME / change.steps.length);
+		this.mesh = start;
+		try {
+			for (const [step, shapes] of change.steps.entries()) {
+				if (step > 0) await pause(time);
+				const mesh = await ipc.replayMesh(change.number, step);
+				if (this.#shown !== shown) return;
+				if (!mesh) break;
+				this.mesh = mesh;
+				this.#tell(describe(change) ?? "", shapes);
+			}
+		} catch (error) {
+			console.error(error);
+		}
+		if (this.#shown === shown) this.mesh = end;
+	}
+
+	#tell(text: string, shapes: string[], gone: Bounds[] = []): void {
+		const places = this.shapes.filter(({ id }) => shapes.includes(id)).map(({ bounds }) => bounds);
+		this.activity = { text, shapes, places: [...places, ...gone] };
+		clearTimeout(this.#quiet);
+		this.#quiet = setTimeout(() => {
+			this.activity = null;
+		}, TELL_TIME);
 	}
 }
 
