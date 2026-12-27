@@ -62,6 +62,19 @@ impl Editor {
         self.saved = Some(self.project.clone());
     }
 
+    /// Give the project a name for good: undoing does not bring the old one back.
+    pub fn rename(&mut self, name: &str) -> Result<()> {
+        self.finish_trial(true);
+        let mut renamed = self.project.clone();
+        renamed.name = name.to_owned();
+        renamed.check()?;
+        self.project = renamed;
+        for project in self.history.projects_mut() {
+            project.name = name.to_owned();
+        }
+        Ok(())
+    }
+
     pub fn is_unsaved(&self) -> bool {
         self.saved.as_ref() != Some(&self.project)
     }

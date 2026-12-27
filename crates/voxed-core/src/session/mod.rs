@@ -104,10 +104,9 @@ impl Session {
                 path.display()
             )));
         };
-        let file_name = path.file_name().unwrap_or_default().to_string_lossy();
-        let stem = file_name.trim_end_matches(PROJECT_EXTENSION);
+        let stem = stem(&path);
         self.open = Some(Open {
-            editor: Editor::new(Project::new(name.unwrap_or(stem))?)?,
+            editor: Editor::new(Project::new(name.unwrap_or(&stem))?)?,
             path: Some(path),
             on_disk,
         });
@@ -167,6 +166,10 @@ impl Session {
                     path.display()
                 )));
             }
+        }
+        if open.path.is_none() {
+            // Untitled until now. A file name that will not do as a name leaves it so.
+            let _ = open.editor.rename(&stem(&path));
         }
         let text = to_text(open.editor.project())?;
         let replaced = workspace.write(&path, text.as_bytes())?;
@@ -311,23 +314,31 @@ impl Session {
         Ok((&self.workspace, open))
     }
 
+    /// Whether opening something else would lose work.
+    pub fn has_unsaved_changes(&self) -> bool {
+        self.open.as_ref().is_some_and(|open| {
+            // A project that was only just created has nothing in it to lose.
+            let touched = open.editor.undo_steps() + open.editor.redo_steps() > 0;
+            touched && open.editor.is_unsaved()
+        })
+    }
+
     fn refuse_unsaved(&self, discard: bool) -> Result<()> {
-        let Some(open) = &self.open else {
-            return Ok(());
-        };
-        // A project that was only just created has nothing in it to lose.
-        let touched = open.editor.undo_steps() + open.editor.redo_steps() > 0;
-        if discard || !touched || !open.editor.is_unsaved() {
+        if discard || !self.has_unsaved_changes() {
             return Ok(());
         }
+        let path = self.open.as_ref().and_then(|open| open.path.as_deref());
         Err(Error::conflict(format!(
             "{} has unsaved changes: use save_project first, or discard: true to lose them",
-            open.path
-                .as_deref()
-                .unwrap_or(Path::new("the project"))
-                .display()
+            path.unwrap_or(Path::new("the project")).display()
         )))
     }
+}
+
+/// A project's file name without the extension.
+fn stem(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    name.trim_end_matches(PROJECT_EXTENSION).to_owned()
 }
 
 fn travelled(editor: &Editor, steps: Vec<String>) -> Travelled {

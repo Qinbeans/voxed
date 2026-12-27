@@ -200,7 +200,12 @@ fn an_untitled_project_gets_its_file_when_saved() {
     session.create_untitled(false).unwrap();
     assert!(session.describe().unwrap().file.is_none());
     assert_eq!(session.save(None, false).unwrap_err().kind, Kind::Conflict);
+    let add = json!([{ "op": "add_shape", "kind": "box", "color": "steel", "at": [0, 0, 0], "size": [1, 1, 1] }]);
+    session.apply(&operations(add)).unwrap();
     session.save_in(chosen.path(), "b.voxed.json").unwrap();
+    assert_eq!(session.describe().unwrap().name, "b");
+    session.undo(1).unwrap();
+    assert_eq!(session.describe().unwrap().name, "b");
     assert_eq!(session.folder(), chosen.path().canonicalize().unwrap());
     session.save(None, false).unwrap();
     assert!(chosen.path().join("b.voxed.json").exists());
