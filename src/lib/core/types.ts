@@ -1,0 +1,107 @@
+/** What the Rust side sends and takes. The shapes of the JSON are those of the MCP tools. */
+
+import { z } from "./zod";
+
+const Vec3Schema = z.tuple([z.number(), z.number(), z.number()]);
+const BoundsSchema = z.object({ min: Vec3Schema, max: Vec3Schema });
+const DirectionSchema = z.enum(["+x", "-x", "+y", "-y", "+z", "-z"]);
+const AxisSchema = z.enum(["x", "y", "z"]);
+const KindSchema = z.enum(["box", "sphere", "cylinder", "cone", "wedge", "line", "voxels"]);
+const ModeSchema = z.enum(["add", "cut", "recolor"]);
+const SectionSchema = z.enum(["round", "box"]);
+const MirrorSchema = z.object({
+	x: z.number().optional(),
+	y: z.number().optional(),
+	z: z.number().optional(),
+});
+const RepeatSchema = z.object({ count: z.number(), step: Vec3Schema });
+
+const ShapeSchema = z.object({
+	id: z.string(),
+	kind: KindSchema,
+	mode: ModeSchema,
+	color: z.string().optional(),
+	at: Vec3Schema.optional(),
+	size: Vec3Schema.optional(),
+	axis: AxisSchema.optional(),
+	direction: DirectionSchema.optional(),
+	flat: DirectionSchema.optional(),
+	from: Vec3Schema.optional(),
+	to: Vec3Schema.optional(),
+	section: SectionSchema.optional(),
+	thickness: z.union([z.number(), z.tuple([z.number(), z.number()])]).optional(),
+	mirror: MirrorSchema.optional(),
+	repeat: RepeatSchema.optional(),
+	cells: z.array(Vec3Schema).optional(),
+	cells_in_all: z.number().optional(),
+	/** Repeats and mirrored copies included. */
+	bounds: BoundsSchema,
+	/** The shape alone. */
+	first: BoundsSchema,
+	changed_voxels: z.number(),
+});
+
+const PaletteColorSchema = z.object({ name: z.string(), color: z.string(), voxels: z.number() });
+const PointSchema = z.object({ name: z.string(), position: Vec3Schema });
+
+export const SnapshotSchema = z.object({
+	project: z.object({
+		name: z.string(),
+		file: z.string().nullable(),
+		unsaved_changes: z.boolean(),
+		model: z.object({
+			voxels: z.number(),
+			bounds: BoundsSchema.nullable(),
+			size: Vec3Schema.nullable(),
+		}),
+		triangles: z.number().nullable(),
+		undo_steps: z.number(),
+		redo_steps: z.number(),
+		points: z.array(PointSchema),
+		palette: z.array(PaletteColorSchema),
+	}),
+	shapes: z.array(ShapeSchema),
+});
+
+export const ExportedSchema = z.object({ file: z.string() });
+
+export type Vec3 = z.infer<typeof Vec3Schema>;
+export type Bounds = z.infer<typeof BoundsSchema>;
+export type Direction = z.infer<typeof DirectionSchema>;
+export type Axis = z.infer<typeof AxisSchema>;
+export type Kind = z.infer<typeof KindSchema>;
+export type Mode = z.infer<typeof ModeSchema>;
+export type Section = z.infer<typeof SectionSchema>;
+export type Mirror = z.infer<typeof MirrorSchema>;
+export type Repeat = z.infer<typeof RepeatSchema>;
+export type Shape = z.infer<typeof ShapeSchema>;
+export type PaletteColor = z.infer<typeof PaletteColorSchema>;
+export type Point = z.infer<typeof PointSchema>;
+export type Snapshot = z.infer<typeof SnapshotSchema>;
+export type Exported = z.infer<typeof ExportedSchema>;
+
+export const AXES = AxisSchema.options;
+export const DIRECTIONS = DirectionSchema.options;
+
+/** The settings of a shape that a request may carry; which of them apply depends on `kind`. */
+export type ShapeFields = Partial<
+	Omit<Shape, "id" | "kind" | "cells_in_all" | "bounds" | "first" | "changed_voxels">
+>;
+
+export interface ShapeChanges extends ShapeFields {
+	new_id?: string;
+	kind?: Kind;
+	move_by?: Vec3;
+	grow?: { side: Direction; by: number };
+}
+
+/** One change, exactly as in the MCP server's `batch`. */
+export type Operation =
+	| ({ op: "add_shape"; id?: string; kind: Kind } & ShapeFields)
+	| ({ op: "edit_shape"; id: string } & ShapeChanges)
+	| { op: "remove_shape"; id: string }
+	| { op: "reorder_shape"; id: string; position: number }
+	| { op: "set_palette"; colors: { name: string; color: string }[] }
+	| { op: "edit_color"; name: string; color?: string; new_name?: string }
+	| { op: "set_point"; name: string; position: Vec3 }
+	| { op: "remove_point"; name: string };
