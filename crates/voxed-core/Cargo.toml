@@ -1,0 +1,24 @@
+[package]
+name = "voxed-core"
+description = "Tauri-free core of VoxEd: shapes, operations, undo, files, meshing and drawing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Opens files relative to a folder handle, so neither `..` nor a symlink can lead out of it.
+cap-std = "4.0.3"
+font8x8 = "0.3.1"
+png = "0.18.1"
+schemars = "1.2.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[dev-dependencies]
+# Used by the copy of the game's own `.vox` reader in tests/game_reader.
+anyhow = "1"
+tempfile = "3.27.0"

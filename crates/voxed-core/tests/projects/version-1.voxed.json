@@ -1,0 +1,101 @@
+{
+  "format": "voxed",
+  "version": 1,
+  "name": "test",
+  "palette": [
+    { "name": "oil-black", "color": "#1b1a1d" },
+    { "name": "gunmetal", "color": "#35383d" },
+    { "name": "steel", "color": "#6b7075" },
+    { "name": "steel-light", "color": "#9a9fa1" },
+    { "name": "concrete-dark", "color": "#474946" },
+    { "name": "concrete", "color": "#72736c" },
+    { "name": "concrete-light", "color": "#98978b" },
+    { "name": "rust-dark", "color": "#4f2a1c" },
+    { "name": "rust", "color": "#864525" },
+    { "name": "rust-light", "color": "#b06837" },
+    { "name": "wood-dark", "color": "#4a3523" },
+    { "name": "wood", "color": "#755536" },
+    { "name": "wood-light", "color": "#9a764d" },
+    { "name": "hospital-green-dark", "color": "#3a5449" },
+    { "name": "hospital-green", "color": "#6c8f7c" },
+    { "name": "skin", "color": "#a88671" },
+    { "name": "bone", "color": "#c9bfa3" },
+    { "name": "cloth", "color": "#4c525e" },
+    { "name": "blood-red", "color": "#8c1416" },
+    { "name": "hazard-yellow", "color": "#d9a41a" }
+  ],
+  "parts": [
+    {
+      "name": "main",
+      "shapes": [
+        {
+          "id": "base",
+          "kind": "box",
+          "mode": "add",
+          "color": "concrete",
+          "at": [-3, 2, 5],
+          "size": [20, 14, 4]
+        },
+        {
+          "id": "hole",
+          "kind": "cylinder",
+          "mode": "cut",
+          "at": [2, 5, 5],
+          "size": [5, 5, 4],
+          "axis": "z"
+        },
+        {
+          "id": "ball",
+          "kind": "sphere",
+          "mode": "add",
+          "color": "rust",
+          "at": [-3, 2, 9],
+          "size": [7, 7, 7]
+        },
+        {
+          "id": "spike",
+          "kind": "cone",
+          "mode": "add",
+          "color": "bone",
+          "at": [10, 9, 9],
+          "size": [6, 6, 9],
+          "direction": "+z"
+        },
+        {
+          "id": "ramp",
+          "kind": "wedge",
+          "mode": "add",
+          "color": "hazard-yellow",
+          "at": [6, 2, 9],
+          "size": [8, 4, 5],
+          "direction": "+x",
+          "flat": "-z"
+        },
+        {
+          "id": "pipe",
+          "kind": "line",
+          "mode": "add",
+          "color": "steel",
+          "from": [-2, 14, 9],
+          "to": [8, 12, 17],
+          "thickness": 2
+        },
+        {
+          "id": "stripe",
+          "kind": "box",
+          "mode": "recolor",
+          "color": "blood-red",
+          "at": [-3, 2, 6],
+          "size": [20, 14, 1]
+        },
+        {
+          "id": "voxels-1",
+          "kind": "voxels",
+          "mode": "add",
+          "color": "oil-black",
+          "cells": [[-3, 2, 5], [16, 2, 5]]
+        }
+      ]
+    }
+  ]
+}

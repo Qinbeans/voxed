@@ -1,0 +1,191 @@
+//! What shapes fill, and how they combine.
+
+mod common;
+
+use std::f64::consts::{FRAC_PI_4, FRAC_PI_6};
+
+use common::{model, operations};
+use serde_json::json;
+use voxed_core::editor::Editor;
+use voxed_core::error::Kind;
+
+fn count(shape: serde_json::Value) -> usize {
+    model(json!([shape])).built().grid.count()
+}
+
+fn filled(editor: &Editor) -> Vec<[i32; 3]> {
+    editor.built().grid.filled().map(|(cell, _)| cell).collect()
+}
+
+#[test]
+fn a_box_fills_exactly_its_size() {
+    let editor = model(json!([
+        {"op": "add_shape", "kind": "box", "color": "rust", "at": [-2, 3, 4], "size": [2, 3, 5]}
+    ]));
+    let grid = &editor.built().grid;
+    assert_eq!(grid.count(), 30);
+    let bounds = grid.filled_bounds().unwrap();
+    assert_eq!((bounds.min, bounds.max), ([-2, 3, 4], [0, 6, 9]));
+}
+
+#[test]
+fn round_shapes_touch_every_side_and_have_about_the_right_volume() {
+    for size in [[8, 8, 8], [9, 5, 12], [1, 1, 1], [2, 2, 2], [20, 20, 20]] {
+        for (kind, share) in [("sphere", FRAC_PI_6), ("cylinder", FRAC_PI_4)] {
+            let editor = model(json!([
+                {"op": "add_shape", "kind": kind, "color": "rust", "at": [0, 0, 0], "size": size}
+            ]));
+            let grid = &editor.built().grid;
+            assert_eq!(
+                grid.filled_bounds().unwrap().size(),
+                size,
+                "{kind} {size:?}"
+            );
+            let volume = f64::from(size.iter().product::<i32>()) * share;
+            if size[0] == 20 {
+                assert!((grid.count() as f64 / volume - 1.0).abs() < 0.03, "{kind}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_cone_keeps_a_tip_and_points_where_told() {
+    for (direction, axis, tip) in [("+z", 2, 7), ("-z", 2, 0), ("+x", 0, 7), ("-y", 1, 0)] {
+        for side in [7, 8] {
+            let mut size = [side; 3];
+            size[axis] = 8;
+            let editor = model(json!([{"op": "add_shape", "kind": "cone", "color": "bone",
+                "at": [0, 0, 0], "size": size, "direction": direction}]));
+            let layer = |n| {
+                filled(&editor)
+                    .iter()
+                    .filter(|cell| cell[axis] == n)
+                    .count()
+            };
+            assert!(
+                (1..=4).contains(&layer(tip)),
+                "{direction} tip {}",
+                layer(tip)
+            );
+            assert!(layer(7 - tip) > 30, "{direction} base {}", layer(7 - tip));
+        }
+    }
+}
+
+#[test]
+fn a_wedge_is_a_staircase_down_to_its_thin_side() {
+    let editor = model(json!([
+        {"op": "add_shape", "kind": "wedge", "color": "rust", "at": [0, 0, 0], "size": [4, 1, 4]}
+    ]));
+    let heights: Vec<usize> = (0..4)
+        .map(|x| filled(&editor).iter().filter(|cell| cell[0] == x).count())
+        .collect();
+    assert_eq!(heights, [4, 3, 2, 1]);
+
+    let hanging = model(json!([{"op": "add_shape", "kind": "wedge", "color": "rust",
+        "at": [0, 0, 0], "size": [1, 4, 4], "direction": "-y", "flat": "+z"}]));
+    assert!(filled(&hanging).contains(&[0, 0, 3]) && filled(&hanging).contains(&[0, 3, 0]));
+    assert!(!filled(&hanging).contains(&[0, 0, 0]));
+}
+
+#[test]
+fn lines_include_both_ends_and_have_no_gaps() {
+    let editor = model(json!([
+        {"op": "add_shape", "kind": "line", "color": "steel", "from": [0, 0, 0], "to": [9, -4, 6]}
+    ]));
+    let cells = filled(&editor);
+    assert_eq!(cells.len(), 10);
+    assert!(cells.contains(&[0, 0, 0]) && cells.contains(&[9, -4, 6]));
+    for pair in cells.windows(2) {
+        assert!(
+            (0..3).all(|i| (pair[1][i] - pair[0][i]).abs() <= 1),
+            "{pair:?}"
+        );
+    }
+    assert_eq!(
+        count(json!({"op": "add_shape", "kind": "line", "color": "steel",
+            "from": [0, 0, 0], "to": [0, 0, 4], "thickness": 2})),
+        2 * 2 * 6
+    );
+}
+
+#[test]
+fn shapes_apply_in_order_and_recolouring_never_fills() {
+    let mut editor = model(json!([
+        {"op": "add_shape", "id": "a", "kind": "box", "color": "rust", "at": [0, 0, 0], "size": [4, 1, 1]},
+        {"op": "add_shape", "id": "b", "kind": "box", "mode": "cut", "at": [0, 0, 0], "size": [2, 1, 1]},
+        {"op": "add_shape", "id": "c", "kind": "box", "mode": "recolour", "color": "bone", "at": [1, 0, 0], "size": [9, 1, 1]}
+    ]));
+    assert_eq!(filled(&editor), [[2, 0, 0], [3, 0, 0]]);
+    assert_eq!(editor.built().changed, [4, 2, 2]);
+    let bone = editor.project().palette.index("bone").unwrap();
+    assert!(editor.built().grid.filled().all(|(_, color)| color == bone));
+
+    let moved = operations(json!([{"op": "reorder_shape", "id": "b", "position": 0}]));
+    editor.apply(&moved).unwrap();
+    assert_eq!(filled(&editor).len(), 4);
+}
+
+#[test]
+fn mirroring_reflects_about_edges_and_cell_middles() {
+    let cells = |mirror| {
+        filled(&model(
+            json!([{"op": "add_shape", "kind": "box", "color": "rust",
+            "at": [0, 0, 0], "size": [2, 1, 1], "mirror": mirror}]),
+        ))
+    };
+    assert_eq!(
+        cells(json!({"x": 4})),
+        [[0, 0, 0], [1, 0, 0], [6, 0, 0], [7, 0, 0]]
+    );
+    assert_eq!(
+        cells(json!({"x": 2.5})),
+        [[0, 0, 0], [1, 0, 0], [3, 0, 0], [4, 0, 0]]
+    );
+    assert_eq!(cells(json!({"x": 4, "y": 4, "z": 4})).len(), 16);
+}
+
+#[test]
+fn sizes_that_would_exhaust_memory_are_refused() {
+    let mut editor = common::editor();
+    let mut refuse = |value| {
+        let error = editor.apply(&operations(value)).unwrap_err();
+        assert!(
+            editor.project().shapes().next().is_none(),
+            "nothing was kept"
+        );
+        error
+    };
+    let shape = |at: [i32; 3], size: [i32; 3]| json!({"op": "add_shape", "kind": "box", "color": "rust", "at": at, "size": size});
+    for size in [
+        [0, 1, 1],
+        [-5, 1, 1],
+        [256, 1, 1],
+        [i32::MAX; 3],
+        [i32::MIN; 3],
+    ] {
+        let error = refuse(json!([shape([0; 3], size)]));
+        assert!(error.message.contains("1 to 255"), "{error}");
+    }
+    refuse(json!([shape([i32::MAX; 3], [1; 3])]));
+    // Small shapes far apart make a large model.
+    let error = refuse(json!([shape([0; 3], [1; 3]), shape([255, 0, 0], [1; 3])]));
+    assert_eq!(error.kind, Kind::TooLarge);
+    // Large shapes on top of each other take time instead.
+    let error = refuse(json!(vec![shape([0; 3], [255; 3]); 7]));
+    assert!(error.message.contains("cells between them"), "{error}");
+    refuse(json!([{"op": "add_shape", "kind": "line", "color": "rust",
+        "from": [0, 0, 0], "to": [1, 1, 1], "thickness": 33}]));
+}
+
+#[test]
+fn errors_name_the_fields_a_kind_takes() {
+    let error = serde_json::from_value::<voxed_core::shapes::Shape>(
+        json!({"id": "a", "kind": "line", "color": "rust", "at": [0, 0, 0]}),
+    );
+    let message = error.unwrap_err().to_string();
+    for part in ["from and to", "thickness", "not used by this kind: at"] {
+        assert!(message.contains(part), "{message}");
+    }
+}

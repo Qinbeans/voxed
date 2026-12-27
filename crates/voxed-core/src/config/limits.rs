@@ -1,0 +1,44 @@
+//! The largest things VoxEd accepts. They keep one bad number from an agent from using up
+//! the machine's memory, and keep every model within what a `.vox` file can hold.
+
+/// Longest side of a shape and of a whole model: `.vox` stores each coordinate in one byte.
+pub const MAX_EXTENT: i32 = 255;
+
+/// Furthest any coordinate may be from the origin.
+pub const MAX_COORDINATE: i32 = 1024;
+
+/// Shapes in one project.
+pub const MAX_SHAPES: usize = 2000;
+
+/// Hand-painted cells in one project, over all its `voxels` shapes.
+pub const MAX_PAINTED_CELLS: usize = 100_000;
+
+/// Cells looked at to build a model once. A full 255-cube is 16.6 million of them.
+pub const MAX_WORK: u64 = 100_000_000;
+
+/// Thickest line.
+pub const MAX_THICKNESS: i32 = 32;
+
+/// Colours: palette index 0 means empty, and the game's loader reads 255 more.
+pub const MAX_COLORS: usize = 255;
+
+/// Longest name of a shape, colour or project, in characters.
+pub const MAX_NAME: usize = 64;
+
+/// Operations in one batch.
+pub const MAX_BATCH: usize = 500;
+
+/// Undo steps kept.
+pub const MAX_HISTORY: usize = 100;
+
+/// Rectangles in one mesh; past this a model is noise, and drawing it takes gigabytes.
+pub const MAX_QUADS: usize = 1_000_000;
+
+/// Largest project file read, in bytes.
+pub const MAX_PROJECT_BYTES: u64 = 32 * 1024 * 1024;
+
+/// Side of a picture, in pixels.
+pub const IMAGE_SIZE: std::ops::RangeInclusive<u32> = 128..=2048;
+
+/// How far a picture may be zoomed; 1 fits the whole model.
+pub const ZOOM: std::ops::RangeInclusive<f64> = 0.1..=50.0;

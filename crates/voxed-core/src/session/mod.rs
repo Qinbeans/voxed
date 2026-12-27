@@ -1,0 +1,257 @@
+//! One open project and the folder it lives in: what the window or an agent works through.
+
+mod summary;
+
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+pub use summary::{ColorSummary, ModelSummary, ProjectSummary, ShapeEffect, ShapeSummary};
+
+use crate::config::limits::MAX_PROJECT_BYTES;
+use crate::document::Project;
+use crate::editor::Editor;
+use crate::error::{Error, Result};
+use crate::export::{VoxFile, to_vox};
+use crate::files::{PROJECT_EXTENSION, Workspace, from_text, to_text};
+use crate::operations::Operation;
+use crate::render::{Picture, PictureOptions, picture};
+
+const VOX_EXTENSION: &str = ".vox";
+const PICTURE_EXTENSION: &str = ".png";
+
+pub struct Session {
+    workspace: Workspace,
+    open: Option<Open>,
+}
+
+struct Open {
+    editor: Editor,
+    path: PathBuf,
+    /// The file as last read or written here, to notice when somebody else changes it.
+    on_disk: Option<String>,
+}
+
+/// What an edit did.
+#[derive(Clone, Debug, Serialize)]
+pub struct Edited {
+    /// The shapes it was about.
+    pub shapes: Vec<ShapeEffect>,
+    pub model: ModelSummary,
+}
+
+/// What undo or redo did.
+#[derive(Clone, Debug, Serialize)]
+pub struct Travelled {
+    pub steps: Vec<String>,
+    pub undo_left: usize,
+    pub redo_left: usize,
+    pub model: ModelSummary,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Written {
+    pub file: PathBuf,
+    /// Whether there was a file there before.
+    pub replaced: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Exported {
+    #[serde(flatten)]
+    pub written: Written,
+    #[serde(flatten)]
+    pub vox: VoxFile,
+}
+
+impl Session {
+    pub fn new(folder: &Path) -> Result<Self> {
+        Ok(Self {
+            workspace: Workspace::open(folder)?,
+            open: None,
+        })
+    }
+
+    pub fn folder(&self) -> &Path {
+        self.workspace.root()
+    }
+
+    /// Start an empty project. Nothing is written until it is saved.
+    pub fn create(
+        &mut self,
+        file: &str,
+        name: Option<&str>,
+        overwrite: bool,
+        discard: bool,
+    ) -> Result<()> {
+        self.refuse_unsaved(discard)?;
+        let path = self.workspace.resolve(file, PROJECT_EXTENSION)?;
+        let on_disk = if !self.workspace.exists(&path) {
+            None
+        } else if overwrite {
+            Some(self.workspace.read_text(&path, MAX_PROJECT_BYTES)?)
+        } else {
+            return Err(Error::conflict(format!(
+                "{} already exists: use open_project to work on it, another file name, or \
+                 overwrite: true to replace it when saving",
+                path.display()
+            )));
+        };
+        let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+        let stem = file_name.trim_end_matches(PROJECT_EXTENSION);
+        self.open = Some(Open {
+            editor: Editor::new(Project::new(name.unwrap_or(stem))?)?,
+            path,
+            on_disk,
+        });
+        Ok(())
+    }
+
+    pub fn open(&mut self, file: &str, discard: bool) -> Result<()> {
+        self.refuse_unsaved(discard)?;
+        let path = self.workspace.resolve(file, PROJECT_EXTENSION)?;
+        let text = self.workspace.read_text(&path, MAX_PROJECT_BYTES)?;
+        let project = from_text(&text).map_err(|error| error.within(path.display()))?;
+        self.open = Some(Open {
+            editor: Editor::opened(project)?,
+            path,
+            on_disk: Some(text),
+        });
+        Ok(())
+    }
+
+    /// Write the project, to a new file if one is given, which it then belongs to.
+    pub fn save(&mut self, file: Option<&str>, overwrite: bool) -> Result<Written> {
+        let (workspace, open) = self.parts()?;
+        let (path, expected) = match file {
+            None => (open.path.clone(), open.on_disk.as_ref()),
+            Some(file) => {
+                let path = workspace.resolve(file, PROJECT_EXTENSION)?;
+                let expected = open.on_disk.as_ref().filter(|_| path == open.path);
+                (path, expected)
+            }
+        };
+        if workspace.exists(&path) && !overwrite {
+            let found = workspace.read_text(&path, MAX_PROJECT_BYTES)?;
+            if Some(&found) != expected {
+                return Err(Error::conflict(format!(
+                    "{} has changed since it was opened, or belongs to something else: save \
+                     under another file name, or use overwrite: true to replace it",
+                    path.display()
+                )));
+            }
+        }
+        let text = to_text(open.editor.project())?;
+        let replaced = workspace.write(&path, text.as_bytes())?;
+        let written = Written {
+            file: workspace.absolute(&path),
+            replaced,
+        };
+        open.path = path;
+        open.on_disk = Some(text);
+        open.editor.mark_saved();
+        Ok(written)
+    }
+
+    pub fn describe(&self) -> Result<ProjectSummary> {
+        let open = self.current()?;
+        let file = self.workspace.absolute(&open.path);
+        Ok(summary::project(&open.editor, file))
+    }
+
+    pub fn shapes(&self) -> Result<Vec<ShapeSummary>> {
+        Ok(summary::shapes(&self.current()?.editor))
+    }
+
+    pub fn apply(&mut self, operations: &[Operation]) -> Result<Edited> {
+        let (_, open) = self.parts()?;
+        let ids = open.editor.apply(operations)?;
+        let effects = summary::effects(&open.editor);
+        let shapes = effects.filter(|effect| ids.contains(&effect.id)).collect();
+        Ok(Edited {
+            shapes,
+            model: summary::model(&open.editor),
+        })
+    }
+
+    pub fn undo(&mut self, steps: usize) -> Result<Travelled> {
+        let (_, open) = self.parts()?;
+        let steps = open.editor.undo(steps)?;
+        Ok(travelled(&open.editor, steps))
+    }
+
+    pub fn redo(&mut self, steps: usize) -> Result<Travelled> {
+        let (_, open) = self.parts()?;
+        let steps = open.editor.redo(steps)?;
+        Ok(travelled(&open.editor, steps))
+    }
+
+    pub fn capture(&self, options: &PictureOptions) -> Result<Picture> {
+        let editor = &self.current()?.editor;
+        picture(&editor.built().grid, &editor.project().palette, options)
+    }
+
+    pub fn write_picture(&self, file: &str, png: &[u8]) -> Result<Written> {
+        self.write(file, PICTURE_EXTENSION, png)
+    }
+
+    pub fn to_vox(&self) -> Result<VoxFile> {
+        let editor = &self.current()?.editor;
+        to_vox(&editor.built().grid, &editor.project().palette)
+    }
+
+    pub fn export_vox(&self, file: &str) -> Result<Exported> {
+        self.write_vox(file, self.to_vox()?)
+    }
+
+    pub fn write_vox(&self, file: &str, vox: VoxFile) -> Result<Exported> {
+        let written = self.write(file, VOX_EXTENSION, &vox.bytes)?;
+        Ok(Exported { written, vox })
+    }
+
+    fn write(&self, file: &str, extension: &str, bytes: &[u8]) -> Result<Written> {
+        let path = self.workspace.resolve(file, extension)?;
+        let replaced = self.workspace.write(&path, bytes)?;
+        Ok(Written {
+            file: self.workspace.absolute(&path),
+            replaced,
+        })
+    }
+
+    fn current(&self) -> Result<&Open> {
+        self.open.as_ref().ok_or_else(nothing_open)
+    }
+
+    fn parts(&mut self) -> Result<(&Workspace, &mut Open)> {
+        let open = self.open.as_mut().ok_or_else(nothing_open)?;
+        Ok((&self.workspace, open))
+    }
+
+    fn refuse_unsaved(&self, discard: bool) -> Result<()> {
+        let Some(open) = &self.open else {
+            return Ok(());
+        };
+        // A project that was only just created has nothing in it to lose.
+        let touched = open.editor.undo_steps() + open.editor.redo_steps() > 0;
+        if discard || !touched || !open.editor.is_unsaved() {
+            return Ok(());
+        }
+        Err(Error::conflict(format!(
+            "{} has unsaved changes: use save_project first, or discard: true to lose them",
+            open.path.display()
+        )))
+    }
+}
+
+fn travelled(editor: &Editor, steps: Vec<String>) -> Travelled {
+    Travelled {
+        steps,
+        undo_left: editor.undo_steps(),
+        redo_left: editor.redo_steps(),
+        model: summary::model(editor),
+    }
+}
+
+fn nothing_open() -> Error {
+    Error::conflict("no project is open: use create_project or open_project first")
+}

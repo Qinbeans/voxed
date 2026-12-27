@@ -1,0 +1,146 @@
+//! Projects described in numbers, for those who cannot see them.
+
+use std::path::PathBuf;
+
+use serde::Serialize;
+
+use crate::document::PaletteColor;
+use crate::editor::Editor;
+use crate::mesh::mesh;
+use crate::shapes::ShapeSpec;
+use crate::voxels::Bounds;
+
+/// Painted cells listed for one shape.
+const CELLS_SHOWN: usize = 48;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ModelSummary {
+    pub voxels: usize,
+    /// `min` to `max`, with `max` just past the last cell. `None` for an empty model.
+    pub bounds: Option<Bounds>,
+    pub size: Option<[i32; 3]>,
+    pub shapes: usize,
+}
+
+/// What a shape does where it is.
+#[derive(Clone, Debug, Serialize)]
+pub struct ShapeEffect {
+    pub id: String,
+    /// Mirrored copies included.
+    pub bounds: Bounds,
+    /// Cells it changed when its turn came.
+    pub changed_voxels: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<&'static str>,
+}
+
+/// A shape as listed. Long lists of cells are cut short.
+#[derive(Clone, Debug, Serialize)]
+pub struct ShapeSummary {
+    /// Place in the list; later shapes win.
+    pub position: usize,
+    #[serde(flatten)]
+    pub spec: ShapeSpec,
+    /// How many cells there are, when not all of them are shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cells_in_all: Option<usize>,
+    pub bounds: Bounds,
+    pub changed_voxels: usize,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ColorSummary {
+    #[serde(flatten)]
+    pub color: PaletteColor,
+    /// Its number in an exported `.vox`.
+    pub index: usize,
+    pub voxels: usize,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ProjectSummary {
+    pub name: String,
+    pub file: PathBuf,
+    pub unsaved_changes: bool,
+    pub model: ModelSummary,
+    /// `None` when the model is too broken up to mesh.
+    pub triangles: Option<usize>,
+    pub undo_steps: usize,
+    pub redo_steps: usize,
+    pub palette: Vec<ColorSummary>,
+}
+
+pub fn model(editor: &Editor) -> ModelSummary {
+    let grid = &editor.built().grid;
+    let bounds = grid.filled_bounds();
+    ModelSummary {
+        voxels: grid.count(),
+        bounds,
+        size: bounds.map(|bounds| bounds.size()),
+        shapes: editor.project().shapes().count(),
+    }
+}
+
+pub fn effects(editor: &Editor) -> impl Iterator<Item = ShapeEffect> {
+    let changed = editor.built().changed.iter();
+    let shapes = editor.project().shapes().zip(changed);
+    shapes.map(|(shape, changed)| ShapeEffect {
+        id: shape.id.clone(),
+        bounds: shape.bounds(),
+        changed_voxels: *changed,
+        warning: (*changed == 0).then_some(
+            "changes nothing: it covers no filled cells to cut or recolour, or they already have \
+             its colour",
+        ),
+    })
+}
+
+pub fn shapes(editor: &Editor) -> Vec<ShapeSummary> {
+    let shapes = editor.project().shapes().zip(effects(editor)).enumerate();
+    shapes
+        .map(|(position, (shape, effect))| {
+            let mut spec = ShapeSpec::from(shape.clone());
+            let cells = spec
+                .cells
+                .as_mut()
+                .filter(|cells| cells.len() > CELLS_SHOWN);
+            let cells_in_all = cells.map(|cells| {
+                let all = cells.len();
+                cells.truncate(CELLS_SHOWN);
+                all
+            });
+            ShapeSummary {
+                position,
+                spec,
+                cells_in_all,
+                bounds: effect.bounds,
+                changed_voxels: effect.changed_voxels,
+            }
+        })
+        .collect()
+}
+
+pub fn project(editor: &Editor, file: PathBuf) -> ProjectSummary {
+    let project = editor.project();
+    let grid = &editor.built().grid;
+    let mut used = [0; 256];
+    grid.filled()
+        .for_each(|(_, color)| used[usize::from(color)] += 1);
+    let colors = project.palette.colors.iter().enumerate();
+    ProjectSummary {
+        name: project.name.clone(),
+        file,
+        unsaved_changes: editor.is_unsaved(),
+        model: model(editor),
+        triangles: mesh(grid).ok().map(|mesh| mesh.triangle_count()),
+        undo_steps: editor.undo_steps(),
+        redo_steps: editor.redo_steps(),
+        palette: colors
+            .map(|(position, color)| ColorSummary {
+                color: color.clone(),
+                index: position + 1,
+                voxels: used[position + 1],
+            })
+            .collect(),
+    }
+}
