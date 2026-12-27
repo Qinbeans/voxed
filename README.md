@@ -87,6 +87,29 @@ Agents make them. To divide a model that is already there:
    `list_parts`, which tells how large the model is in that pose and which parts are in each other's
    way.
 
+### Exchanging parts
+
+A part can live in a file of its own, to be put in place of another. That file is an ordinary project
+whose root has a `mount`: the name of the point it is made for, and where that point is.
+
+- `save_part` writes such a file from a part. Open it to make a variant, such as a longer barrel.
+- `exchange_part` puts the part from a file in place of one. The new part takes over the name, so poses
+  still work, and its mount goes onto the point the old one sat on. What was attached goes to the points
+  with the same names. What finds none is removed and listed as `left_off`. One undo brings it all back.
+- `add_part` with a `file` puts one on an empty point, such as a light on a rail.
+- `capture` with `{"with": {"barrel": "parts/barrel_long.voxed.json"}}` shows an exchange without making
+  it. The name may be a part's or a point's, and `null` shows the model without what is there.
+
+A point may have a `turn` of 0, 90, 180 or 270 degrees around the y axis, and what sits on it is turned
+so. Seen from the front, 90 takes a part's top to the right. So one light, made as if for a rail on top,
+also fits a rail on the right (90), below (180) or on the left (270).
+
+A colour that has the same name and value in both files is shared; with another value it gets a new
+name, as do shape ids that are taken. If the file has a pose with the new part in it, that comes along
+and replaces how this part stands in the pose of that name. A shape that cannot be turned exactly, such
+as some slanted lines, becomes painted voxels, and the answer says so. VoxEd checks only names: which
+part fits which gun is for the game to say.
+
 The window lists shapes by part. It shows the model as it was made, and not in a pose yet.
 
 ## Use it from a terminal
@@ -95,7 +118,9 @@ The window lists shapes by part. It shows the model as it was made, and not in a
 voxed describe crate.voxed.json
 voxed capture crate.voxed.json crate.png --view three-quarter
 voxed capture gun.voxed.json folded.png --pose folded --hide magazine
-voxed parts gun.voxed.json --pose folded          # sizes, points and overlaps, as JSON
+voxed capture gun.voxed.json long.png --with barrel=parts/barrel_long.voxed.json
+voxed parts gun.voxed.json --pose folded          # sizes and overlaps; --details for more
+voxed save-part gun.voxed.json barrel parts/barrel.voxed.json
 voxed export crate.voxed.json crate.vox
 voxed export gun.voxed.json gun.vox --separate    # or --part barrel
 ```
@@ -143,10 +168,14 @@ z up. A project with one part and nothing else is exported as `NAME.vox`, with i
   cells. So at rest a part is moved by `attach - joint`, and by the same of everything it sits on.
   Without a `parent`, `attach` is where the joint is in the project.
 - `points` are in the part's own cells. A whole number lies between cells, a half in the middle of one.
+- `turns`, in a part or a points file, has the points with a turn, in degrees around the y axis:
+  `{ "rail_left": 270 }`. All others have none.
 - `mount` is for swapping: the name of the point the part sits on, and where that is in the part's own
-  cells. To put another part there, take the parent's point with that name, and move the part by that
-  point minus `mount.position`. Its joint is then on the parent at the point plus `joint` minus
-  `mount.position`. A part's own file has a `mount` and no `parent`.
+  cells. Its `turn`, if it has one, is how far the part is turned already. To put another part there,
+  take the parent's point with that name. Turn the part around the y axis by the point's turn minus
+  `mount.turn`, where 90 takes +z to +x, and then move it so that `mount.position` is on the point. Its
+  joint goes along, and so do its own points, whose turns grow by the same. A part's own file has a
+  `mount` and no `parent`.
 - `poses` hold the parts that stand differently. `turn` is in degrees about the model's x, then y, then
   z axis, around the joint, counter-clockwise when the axis points at you: `[0, 0, 90]` turns +x
   towards +y. `move` comes after it, in voxels. Both happen before the parent's own turn and move, so
