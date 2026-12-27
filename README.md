@@ -18,6 +18,10 @@ You need Linux, [Rust](https://rustup.rs) 1.95 or newer, and for the window
 [Node](https://nodejs.org) 24, [pnpm](https://pnpm.io) and
 [Tauri's system packages](https://v2.tauri.app/start/prerequisites/#linux).
 
+Each [release](https://github.com/Qinbeans/VoxEd/releases) has the command line, the window as an
+AppImage and a `.deb`, and their `SHA256SUMS`. They are built on Ubuntu 24.04, so they need a
+system at least as new. To build from source:
+
 ```sh
 cargo build --release              # the command line and MCP server: target/release/voxed
 pnpm install
@@ -259,6 +263,10 @@ Without `--workspace`, cargo leaves out the window and needs none of Tauri's sys
 - `crates/voxed-cli`: the `voxed` command.
 - `src-tauri`: the window's Rust side, which passes requests on to the core and lets agents join.
 - `src`: what the window shows, in Svelte and three.js. It edits nothing itself.
+
+A release is made by changing the version in the root `Cargo.toml`, the only place it is set, and
+running `cargo check` so that `Cargo.lock` follows. When that reaches `main`, it is built, tagged
+and published.
 
 Drawing is compared with the pictures in `crates/voxed-core/tests/pictures`. After changing it on
 purpose, make new ones and look at them before committing:
