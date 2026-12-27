@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/voxed-core"]
+members = ["crates/voxed-core", "crates/voxed-cli"]
 
 [workspace.package]
 # One version for everything: changing it on `main` is what makes a release.

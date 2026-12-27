@@ -1,0 +1,75 @@
+//! Looking at the model.
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::{CallToolResult, ContentBlock};
+use rmcp::{tool, tool_router};
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::json;
+use voxed_core::Result;
+use voxed_core::render::{PictureRequest, Shot};
+use voxed_core::session::Session;
+
+use crate::mcp::server::{VoxedMcp, failure};
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Capture {
+    /// Default "sheet": front, right side, top and three-quarter together, at the same scale.
+    /// The front is seen from -y.
+    view: Option<Shot>,
+    /// Instead of view: degrees around the model. 0 is the front, 90 the right side (+x), 180
+    /// the back.
+    yaw: Option<f64>,
+    /// With yaw: degrees above the horizon, -90 to 90. 90 looks straight down.
+    pitch: Option<f64>,
+    /// Default 1 fits the whole model; 4 shows a quarter of its width. 0.1 to 50.
+    zoom: Option<f64>,
+    /// The point [x, y, z] to put in the middle, for zooming in on a detail. Default: the
+    /// middle of the model.
+    look_at: Option<[f64; 3]>,
+    /// Side of the square picture in pixels, 128 to 2048. Default 1024 for a sheet, else 768.
+    size: Option<u32>,
+    /// Draw the edges between voxels, for counting them.
+    #[serde(default)]
+    grid: bool,
+    /// Also save the picture here, ending in .png.
+    file: Option<String>,
+}
+
+impl Capture {
+    fn take(&self, session: &Session) -> Result<CallToolResult> {
+        let request = PictureRequest {
+            view: self.view,
+            yaw: self.yaw,
+            pitch: self.pitch,
+            zoom: self.zoom,
+            look_at: self.look_at,
+            size: self.size,
+            grid: self.grid,
+        };
+        let picture = session.capture(&request.options()?)?;
+        let png = picture.image.to_png()?;
+        let mut about = json!({ "panels": picture.panels });
+        if let Some(file) = &self.file {
+            about["file"] = json!(session.write_picture(file, &png)?.file);
+        }
+        Ok(CallToolResult::success(vec![
+            ContentBlock::image(STANDARD.encode(png), "image/png"),
+            ContentBlock::text(about.to_string()),
+        ]))
+    }
+}
+
+#[tool_router(router = picture_tools, vis = "pub(in crate::mcp)")]
+impl VoxedMcp {
+    #[tool(
+        description = "Take a picture of the model and return it as an image, with the axes and coordinate ranges drawn on. There is no perspective, so sizes can be compared. Look after every few changes."
+    )]
+    fn capture(&self, Parameters(args): Parameters<Capture>) -> CallToolResult {
+        self.with_session(|session| args.take(session))
+            .unwrap_or_else(|error| failure(&error))
+    }
+}

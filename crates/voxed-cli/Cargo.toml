@@ -1,0 +1,29 @@
+[package]
+name = "voxed-cli"
+description = "Headless VoxEd: the MCP server, and commands to draw and export projects"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+# The desktop binary will be `voxed-app` (src-tauri), so the two do not clash in target/<profile>/.
+name = "voxed"
+path = "src/main.rs"
+
+[dependencies]
+voxed-core = { path = "../voxed-core" }
+base64 = "0.23"
+clap = { version = "4", features = ["derive"] }
+rmcp = { version = "3.8.0", features = ["server", "transport-io", "macros"] }
+schemars = "1.2.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt"] }
+
+[dev-dependencies]
+png = "0.18.1"
+tempfile = "3.27.0"
