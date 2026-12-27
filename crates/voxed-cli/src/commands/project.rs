@@ -28,6 +28,10 @@ pub fn parts(project: &Path, pose: Option<String>, details: bool) -> Result<()> 
     }
 }
 
+pub fn check(project: &Path, part: Option<&str>, voxel_metres: Option<f64>) -> Result<()> {
+    print(&open(project)?.check(part, voxel_metres)?)
+}
+
 pub fn save_part(
     project: &Path,
     part: &str,

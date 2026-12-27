@@ -72,6 +72,17 @@ claude mcp add voxed -- "$PWD/target/release/voxed" mcp --root /path/to/your/mod
 The agent can then create a project, add and edit shapes, look at pictures of the result, undo,
 save, and export.
 
+## Check a model
+
+`check`, as a tool and a command, tells what is easy to miss in a picture:
+
+- **size** in voxels and in metres, and the number of **voxels** and **triangles** as meshed, also
+  for each part. A voxel is taken to be 0.0025 m, as for Backup's guns, unless `voxel_metres` says
+  otherwise.
+- **loose voxels**: pieces that no face joins to the largest piece of their part, with where they
+  are. Touching by an edge or a corner does not count.
+- **unused colours**: palette colours that no voxel has.
+
 ## Parts and poses
 
 A model whose pieces move or are swapped, such as a gun, is divided into parts. All parts use one set
@@ -161,6 +172,7 @@ voxed capture gun.voxed.json folded.png --pose folded --hide magazine
 voxed capture gun.voxed.json reload.png --clip reload   # a strip; --at 0.5 for one moment
 voxed capture gun.voxed.json long.png --with barrel=parts/barrel_long.voxed.json
 voxed parts gun.voxed.json --pose folded          # sizes and overlaps; --details for more
+voxed check gun.voxed.json --part magazine        # loose voxels, size, triangles, unused colours
 voxed save-part gun.voxed.json barrel parts/barrel.voxed.json
 voxed export crate.voxed.json crate.vox
 voxed export gun.voxed.json gun.vox --separate    # or --part barrel

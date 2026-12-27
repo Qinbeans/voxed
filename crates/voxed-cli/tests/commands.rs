@@ -55,6 +55,18 @@ fn parts_are_listed() {
 }
 
 #[test]
+fn a_project_is_checked() {
+    let folder = tempfile::tempdir().unwrap();
+    let checked = voxed(folder.path(), &["check", PROJECT, "--voxel-metres=0.03"]);
+    let about: serde_json::Value = serde_json::from_slice(&checked.stdout).unwrap();
+    assert_eq!(about["voxel_metres"], 0.03);
+    assert!(about["voxels"].as_u64().unwrap() > 0);
+    assert!(about["triangles"].as_u64().unwrap() > 0);
+    let part = voxed(folder.path(), &["check", PROJECT, "--part=nothing"]);
+    assert_eq!(part.status.code(), Some(1));
+}
+
+#[test]
 fn a_part_can_be_saved() {
     let folder = tempfile::tempdir().unwrap();
     let project = folder.path().join("a.voxed.json");

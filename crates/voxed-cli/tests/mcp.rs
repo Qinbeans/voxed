@@ -273,6 +273,7 @@ fn the_tools_are_the_ones_promised() {
             "add_shape",
             "batch",
             "capture",
+            "check",
             "create_project",
             "describe_project",
             "edit_color",
@@ -304,5 +305,29 @@ fn the_tools_are_the_ones_promised() {
             "undo",
         ]
     );
+    server.stop();
+}
+
+#[test]
+fn an_agent_checks_its_model() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut server = Server::start(folder.path());
+    server.ok("create_project", json!({"file": "a.voxed.json"}));
+    server.ok(
+        "paint_voxels",
+        json!({"color": "rust", "cells": [[0, 0, 0], [1, 0, 0], [5, 0, 0]]}),
+    );
+    let checked = server.ok("check", json!({}));
+    assert_eq!(checked["loose_voxels"], 1);
+    assert_eq!(checked["loose"][0]["bounds"]["min"], json!([5, 0, 0]));
+    assert_eq!(checked["size"], json!([6, 1, 1]));
+    assert!(
+        !checked["unused_colors"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("rust"))
+    );
+    let error = server.error("check", json!({"voxel_metres": 0}));
+    assert!(error.contains("voxel_metres"), "{error}");
     server.stop();
 }
