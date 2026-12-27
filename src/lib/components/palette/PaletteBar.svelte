@@ -10,6 +10,12 @@
 	const text = strings.palette;
 	const active = $derived(project.activeColor);
 
+	let swatches: HTMLDivElement;
+	// A new or renamed colour may be further down.
+	$effect(() => {
+		if (active) swatches.querySelector("[aria-pressed=true]")?.scrollIntoView({ block: "nearest" });
+	});
+
 	/** New shapes get this colour, and so does the selected one. */
 	function use(name: string) {
 		project.color = name;
@@ -23,14 +29,13 @@
 		let number = project.palette.length + 1;
 		while (taken.has(`color-${number}`)) number++;
 		const name = `color-${number}`;
-		const colors = project.palette.map(({ name, color }) => ({ name, color }));
-		colors.push({ name, color: active?.color ?? "#808080" });
+		const colors = [{ name, color: active?.color ?? "#808080" }];
 		if (await project.apply({ op: "set_palette", colors })) project.color = name;
 	}
 </script>
 
 <section class="flex shrink-0 items-start gap-2 border-t p-2" aria-label={text.title}>
-	<div class="flex max-h-20 flex-1 flex-wrap gap-1.5 overflow-y-auto p-0.5">
+	<div bind:this={swatches} class="flex max-h-30 flex-1 flex-wrap gap-1.5 overflow-y-auto p-0.5">
 		{#each project.palette as color (color.name)}
 			<button
 				type="button"

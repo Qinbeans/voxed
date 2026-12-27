@@ -21,6 +21,8 @@
 		const rest = project.palette.filter(({ name }) => name !== color.name);
 		return project.apply({
 			op: "set_palette",
+			// Otherwise colours left out would stay.
+			replace: true,
 			colors: rest.map(({ name, color }) => ({ name, color })),
 		});
 	}

@@ -101,7 +101,7 @@ export type Operation =
 	| ({ op: "edit_shape"; id: string } & ShapeChanges)
 	| { op: "remove_shape"; id: string }
 	| { op: "reorder_shape"; id: string; position: number }
-	| { op: "set_palette"; colors: { name: string; color: string }[] }
+	| { op: "set_palette"; colors: { name: string; color: string }[]; replace?: boolean }
 	| { op: "edit_color"; name: string; color?: string; new_name?: string }
 	| { op: "set_point"; name: string; position: Vec3 }
 	| { op: "remove_point"; name: string };
