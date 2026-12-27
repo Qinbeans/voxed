@@ -62,6 +62,15 @@ impl Mirror {
         copies
     }
 
+    pub fn move_by(&mut self, by: Cell) {
+        let planes = [&mut self.x, &mut self.y, &mut self.z];
+        for (plane, by) in planes.into_iter().zip(by) {
+            if let Some(plane) = plane {
+                *plane += f64::from(by);
+            }
+        }
+    }
+
     pub fn check(&self) -> Result<()> {
         for (axis, plane) in ["x", "y", "z"].into_iter().zip(self.planes()) {
             let Some(plane) = plane else { continue };

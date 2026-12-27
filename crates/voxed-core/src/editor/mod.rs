@@ -3,11 +3,12 @@
 mod history;
 mod version;
 
+use std::collections::HashSet;
+
 use crate::config::limits::MAX_BATCH;
 use crate::document::Project;
 use crate::error::{Error, Result, list};
-use crate::mesh::Mesh;
-use crate::operations::{Operation, apply};
+use crate::operations::{Operation, Touched, apply};
 use crate::voxels::Built;
 use history::History;
 
@@ -71,10 +72,6 @@ impl Editor {
         &self.current.built
     }
 
-    pub fn mesh(&self) -> Result<&Mesh> {
-        self.current.mesh()
-    }
-
     pub fn mark_saved(&mut self) {
         self.saved = Some(self.current.project.clone());
     }
@@ -96,14 +93,14 @@ impl Editor {
         self.saved.as_ref() != Some(&self.current.project)
     }
 
-    /// Carry out operations together or not at all, as one undo step. Returns the ids of the
-    /// shapes they were about, without repeats.
-    pub fn apply(&mut self, by: Author, operations: &[Operation]) -> Result<Vec<String>> {
+    /// Carry out operations together or not at all, as one undo step. Returns the
+    /// shapes they were about, as far as they are still there, without repeats.
+    pub fn apply(&mut self, by: Author, operations: &[Operation]) -> Result<Touched> {
         let next = Next::after(&self.current.project, operations)?;
         let before = std::mem::replace(&mut self.current, next.version);
         self.history.record(by, label(operations), before.project);
         self.carry_trial_over();
-        Ok(next.ids)
+        Ok(next.touched)
     }
 
     /// Show what operations would do, while a handle is being dragged. Each trial starts again
@@ -213,8 +210,7 @@ impl Editor {
 /// A project after some operations, before anything depends on it.
 struct Next {
     version: Version,
-    /// The shapes the operations were about.
-    ids: Vec<String>,
+    touched: Touched,
 }
 
 impl Next {
@@ -226,10 +222,10 @@ impl Next {
             )));
         }
         let mut project = start.clone();
-        let mut touched: Vec<String> = Vec::new();
+        let mut touched = Touched::default();
         for (number, operation) in operations.iter().enumerate() {
             let result = apply(&mut project, operation);
-            let id = result.map_err(|error| match operations.len() {
+            let some = result.map_err(|error| match operations.len() {
                 1 => error,
                 _ => error.within(format!(
                     "operation {} of {} ({}), so none were applied",
@@ -238,19 +234,19 @@ impl Next {
                     operation.name()
                 )),
             })?;
-            touched.extend(id);
+            touched.ids.extend(some.ids);
+            touched.moved.extend(some.moved);
         }
 
         // An id may have been removed or renamed later in the same batch.
-        let mut ids: Vec<String> = Vec::new();
-        for id in touched {
-            if !ids.contains(&id) && project.shape(&id).is_ok() {
-                ids.push(id);
-            }
-        }
+        let there: HashSet<&str> = project.shapes().map(|shape| shape.id.as_str()).collect();
+        let mut seen = HashSet::new();
+        let mut keep = |id: &String| there.contains(id.as_str()) && seen.insert(id.clone());
+        touched.ids.retain(&mut keep);
+        touched.moved.retain(&mut keep);
         Ok(Self {
             version: Version::of(project)?,
-            ids,
+            touched,
         })
     }
 }

@@ -22,15 +22,19 @@ pub struct Point {
 impl Point {
     pub fn check(&self) -> Result<()> {
         check_name("point", &self.name)?;
-        let limit = f64::from(MAX_COORDINATE);
-        let fits = |n: &f64| (n * 2.0).fract() == 0.0 && n.abs() <= limit;
-        if self.position.iter().all(fits) {
-            return Ok(());
-        }
-        Err(Error::invalid(format!(
-            "point {:?}: position {:?} is not allowed: use whole numbers (between cells) or \
-             halves (the middle of a cell), from -{MAX_COORDINATE} to {MAX_COORDINATE}",
-            self.name, self.position
-        )))
+        check_position(self.position)
+            .map_err(|error| error.within(format!("point {:?}", self.name)))
     }
+}
+
+pub fn check_position(position: Position) -> Result<()> {
+    let limit = f64::from(MAX_COORDINATE);
+    let fits = |n: &f64| (n * 2.0).fract() == 0.0 && n.abs() <= limit;
+    if position.iter().all(fits) {
+        return Ok(());
+    }
+    Err(Error::invalid(format!(
+        "position {position:?} is not allowed: use whole numbers (between cells) or halves (the \
+         middle of a cell), from -{MAX_COORDINATE} to {MAX_COORDINATE}"
+    )))
 }

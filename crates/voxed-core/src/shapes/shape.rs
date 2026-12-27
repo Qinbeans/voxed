@@ -59,6 +59,12 @@ impl Shape {
             .unwrap_or(bounds)
     }
 
+    /// Move it with everything that belongs to it, its mirror planes included.
+    pub fn move_whole(&mut self, by: Cell) {
+        self.geometry.move_by(by);
+        self.mirror.move_by(by);
+    }
+
     pub fn work(&self) -> u64 {
         self.geometry.work() * self.mirror.copies().len() as u64 * self.repeat.count as u64
     }

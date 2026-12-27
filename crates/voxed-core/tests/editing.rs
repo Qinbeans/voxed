@@ -46,7 +46,7 @@ fn a_batch_applies_whole_or_not_at_all_and_undoes_as_one() {
         {"op": "remove_shape", "id": "ball"},
         {"op": "edit_shape", "id": "base", "new_id": "floor", "move_by": [1, 0, 0]}
     ]));
-    assert_eq!(editor.apply(Author::Person, &good).unwrap(), ["floor"]);
+    assert_eq!(editor.apply(Author::Person, &good).unwrap().ids, ["floor"]);
     let after = editor.project().clone();
     let after_voxels = editor.built().clone();
     editor.undo(Author::Person, 1).unwrap();
@@ -86,7 +86,7 @@ fn strokes_join_until_something_else_happens() {
             .unwrap();
     }
     assert_eq!(editor.project().shapes().count(), 3);
-    assert_eq!(editor.built().grid.count(), 3);
+    assert_eq!(editor.built().parts[0].grid.count(), 3);
 }
 
 #[test]
@@ -185,7 +185,7 @@ fn points_are_set_moved_removed_and_undone() {
     editor
         .apply(Author::Person, &operations(set("grip", [1.0, 2.0, 3.0])))
         .unwrap();
-    assert_eq!(editor.project().points.len(), 1);
+    assert_eq!(editor.project().parts[0].points.len(), 1);
     assert!(
         editor
             .apply(Author::Person, &operations(set("grip", [0.25, 0.0, 0.0])))
@@ -197,7 +197,10 @@ fn points_are_set_moved_removed_and_undone() {
             .is_err()
     );
     editor.undo(Author::Person, 1).unwrap();
-    assert_eq!(editor.project().points[0].position, [1.5, 2.0, -3.0]);
+    assert_eq!(
+        editor.project().parts[0].points[0].position,
+        [1.5, 2.0, -3.0]
+    );
     let missing = operations(json!([{"op": "remove_point", "name": "muzzle"}]));
     assert!(
         editor
@@ -212,7 +215,7 @@ fn points_are_set_moved_removed_and_undone() {
             &operations(json!([{"op": "remove_point", "name": "grip"}])),
         )
         .unwrap();
-    assert!(editor.project().points.is_empty());
+    assert!(editor.project().parts[0].points.is_empty());
 }
 
 #[test]

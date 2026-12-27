@@ -12,6 +12,6 @@ mod raster;
 mod request;
 
 pub use camera::{Camera, View};
-pub use capture::{Angle, Panel, Picture, PictureOptions, picture};
+pub use capture::{Angle, Panel, Picture, PictureOptions, Scene, picture};
 pub use image::Image;
 pub use request::{PictureRequest, Shot};

@@ -16,7 +16,7 @@ use voxed_core::export::to_vox;
 fn the_game_reads_back_every_voxel_and_colour() {
     let editor = everything();
     let palette = &editor.project().palette;
-    let vox = to_vox(&editor.built().grid, palette).unwrap();
+    let vox = to_vox(&editor.built().parts[0].grid, palette).unwrap();
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("model.vox");
     std::fs::write(&path, &vox.bytes).unwrap();
@@ -24,12 +24,12 @@ fn the_game_reads_back_every_voxel_and_colour() {
     let models = game::VoxelModel::read_all(&path).unwrap();
     assert_eq!(models.len(), 1);
     let read = &models[0];
-    assert_eq!(<[i32; 3]>::from(read.size), vox.size);
-    let ours: Vec<_> = editor.built().grid.filled().collect();
+    assert_eq!(<[i32; 3]>::from(read.size), vox.model.size);
+    let ours: Vec<_> = editor.built().parts[0].grid.filled().collect();
     let theirs: Vec<_> = read
         .cells()
         .map(|((x, y, z), color)| {
-            let [dx, dy, dz] = vox.offset;
+            let [dx, dy, dz] = vox.model.offset;
             ([x + dx, y + dy, z + dz], color)
         })
         .collect();
@@ -52,7 +52,7 @@ fn the_largest_model_and_pure_black_survive() {
         {"op": "set_palette", "colors": [{"name": "black", "color": "#000000"}]},
         {"op": "paint_voxels", "color": "black", "cells": [[-127, -127, -127], [127, 127, 127]]}
     ]));
-    let vox = to_vox(&editor.built().grid, &editor.project().palette).unwrap();
+    let vox = to_vox(&editor.built().parts[0].grid, &editor.project().palette).unwrap();
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("model.vox");
     std::fs::write(&path, &vox.bytes).unwrap();
@@ -65,5 +65,5 @@ fn the_largest_model_and_pure_black_survive() {
 #[test]
 fn an_empty_model_is_not_exported() {
     let editor = common::editor();
-    assert!(to_vox(&editor.built().grid, &editor.project().palette).is_err());
+    assert!(to_vox(&editor.built().parts[0].grid, &editor.project().palette).is_err());
 }

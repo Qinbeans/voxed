@@ -6,10 +6,11 @@ use super::labels::{self, GLYPH};
 use super::raster::{Frame, draw};
 use super::{Camera, Image, View};
 use crate::config::limits::{IMAGE_SIZE, ZOOM};
-use crate::document::{Palette, Point};
+use crate::document::{Palette, Position};
 use crate::error::{Error, Result};
-use crate::mesh::mesh;
-use crate::voxels::{Bounds, VoxelGrid};
+use crate::mesh::Mesh;
+use crate::posing::Placement;
+use crate::voxels::Bounds;
 
 /// Neutral, and lighter than oily black so that dark models stand out.
 const BACKGROUND: [u8; 3] = [98, 104, 116];
@@ -61,6 +62,24 @@ impl Default for PictureOptions {
     }
 }
 
+/// What there is to see.
+pub struct Scene<'a> {
+    pub palette: &'a Palette,
+    pub meshes: Vec<(&'a Mesh, Placement)>,
+    /// Names, and where they are.
+    pub points: Vec<(String, Position)>,
+}
+
+impl Scene<'_> {
+    /// The box around everything but the points, or `None` without a voxel.
+    fn bounds(&self) -> Option<Bounds> {
+        Bounds::around(self.meshes.iter().flat_map(|(mesh, placement)| {
+            let corners = mesh.quads.iter().flat_map(|quad| quad.corners);
+            corners.map(|corner| placement.position(corner.map(f64::from)))
+        }))
+    }
+}
+
 pub struct Picture {
     pub image: Image,
     /// Left to right, then top to bottom.
@@ -74,17 +93,16 @@ pub struct Panel {
     pub pixels_per_voxel: f64,
 }
 
-pub fn picture(
-    grid: &VoxelGrid,
-    palette: &Palette,
-    points: &[Point],
-    options: &PictureOptions,
-) -> Result<Picture> {
+pub fn picture(scene: &Scene, options: &PictureOptions) -> Result<Picture> {
     check(options)?;
-    let points = if options.points { points } else { &[] };
-    let Some(bounds) = grid.filled_bounds() else {
+    let points = if options.points {
+        &scene.points[..]
+    } else {
+        &[]
+    };
+    let Some(bounds) = scene.bounds() else {
         return Err(Error::conflict(
-            "the model has no voxels, so there is nothing to see: add a shape first",
+            "there are no voxels here, so there is nothing to see: add a shape first",
         ));
     };
     let views: Vec<(String, Option<View>, Camera)> = match options.angle {
@@ -96,8 +114,8 @@ pub fn picture(
             Camera::new(yaw, pitch),
         )],
     };
-    let seen = points.iter().fold(bounds, |seen, point| {
-        seen.union(Bounds::of_cell(point.position.map(|n| n.floor() as i32)))
+    let seen = points.iter().fold(bounds, |seen, (_, position)| {
+        seen.union(Bounds::of_cell(position.map(|n| n.floor() as i32)))
     });
     let across = if views.len() > 1 { 2 } else { 1 };
     let side = options.size / across;
@@ -107,7 +125,6 @@ pub fn picture(
         .fold(f64::INFINITY, f64::min);
     let scale = fit * options.zoom;
 
-    let mesh = mesh(grid)?;
     let text_scale = if side >= 480 { 2 } else { 1 };
     let mut image = Image::new(options.size, options.size, BACKGROUND);
     let mut panels = Vec::new();
@@ -120,12 +137,12 @@ pub fn picture(
             scale: scale * f64::from(SMOOTHING),
             grid: options.grid,
         };
-        draw(&mut panel, &mesh, palette, &frame);
+        draw(&mut panel, &scene.meshes, scene.palette, &frame);
         let mut panel = panel.shrunk(SMOOTHING);
-        for point in points {
-            let [x, y] = frame.place(point.position, large);
+        for (name, position) in points {
+            let [x, y] = frame.place(*position, large);
             let at = [x, y].map(|n| (n / f64::from(SMOOTHING)) as i32);
-            labels::point(&mut panel, at, text_scale, &point.name);
+            labels::point(&mut panel, at, text_scale, name);
         }
         labels::axes(&mut panel, &camera, text_scale);
         let margin = GLYPH * text_scale / 2;

@@ -6,4 +6,4 @@ mod mesher;
 
 pub use buffers::to_buffers;
 pub use faces::{FACES, Face, OPENNESS};
-pub use mesher::{Mesh, Quad, mesh};
+pub use mesher::{Mesh, Quad, mesh, meshes};

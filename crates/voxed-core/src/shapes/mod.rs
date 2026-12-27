@@ -8,6 +8,7 @@ mod repeat;
 mod section;
 mod shape;
 mod spec;
+mod split;
 
 pub use directions::{Axis, Direction};
 pub use geometry::{Block, Geometry};

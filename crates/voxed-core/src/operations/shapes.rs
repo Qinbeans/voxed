@@ -20,7 +20,7 @@ pub struct RemoveShape {
 pub struct ReorderShape {
     /// The shape to move.
     pub id: String,
-    /// New place in the list: 0 is applied first, and later shapes win.
+    /// New place in its part's list: 0 is applied first, and later shapes win.
     pub position: Option<usize>,
     /// Put it just before the shape with this id.
     pub before: Option<String>,
@@ -29,13 +29,17 @@ pub struct ReorderShape {
 }
 
 pub fn add(project: &mut Project, spec: &ShapeSpec) -> Result<String> {
-    let mut shape = Shape::try_from(spec.clone())?;
-    if spec.id.is_none() {
-        shape.id = free_id(project, spec.kind.name());
+    let mut spec = spec.clone();
+    let part = project.part_or_root(spec.part.take().as_deref())?;
+    let given = spec.id.is_some();
+    let kind = spec.kind.name();
+    let mut shape = Shape::try_from(spec)?;
+    if !given {
+        shape.id = free_id(project, kind);
     }
     refuse_taken(project, &shape.id)?;
     let id = shape.id.clone();
-    project.shapes_mut().push(shape);
+    project.parts[part].shapes.push(shape);
     Ok(id)
 }
 
@@ -52,7 +56,7 @@ pub fn free_id(project: &Project, kind: &str) -> String {
     }
 }
 
-fn refuse_taken(project: &Project, id: &str) -> Result<()> {
+pub fn refuse_taken(project: &Project, id: &str) -> Result<()> {
     if project.shapes().any(|shape| shape.id == id) {
         return Err(Error::conflict(format!(
             "there is already a shape called {id:?}: use another id, or edit_shape to change it"
@@ -62,7 +66,7 @@ fn refuse_taken(project: &Project, id: &str) -> Result<()> {
 }
 
 pub fn edit(project: &mut Project, patch: &ShapePatch) -> Result<String> {
-    let position = project.shape_position(&patch.id)?;
+    let (part, place) = project.locate(&patch.id)?;
     if patch.is_empty() {
         return Err(Error::invalid(format!(
             "nothing to change on shape {:?}: give at least one field besides id",
@@ -72,14 +76,14 @@ pub fn edit(project: &mut Project, patch: &ShapePatch) -> Result<String> {
     if let Some(new_id) = patch.new_id.as_ref().filter(|new_id| **new_id != patch.id) {
         refuse_taken(project, new_id)?;
     }
-    let shapes = project.shapes_mut();
-    shapes[position] = patch.apply(&shapes[position])?;
-    Ok(shapes[position].id.clone())
+    let shape = &mut project.parts[part].shapes[place];
+    *shape = patch.apply(shape)?;
+    Ok(shape.id.clone())
 }
 
 pub fn remove(project: &mut Project, remove: &RemoveShape) -> Result<()> {
-    let position = project.shape_position(&remove.id)?;
-    project.shapes_mut().remove(position);
+    let (part, place) = project.locate(&remove.id)?;
+    project.parts[part].shapes.remove(place);
     Ok(())
 }
 
@@ -90,8 +94,8 @@ pub fn reorder(project: &mut Project, reorder: &ReorderShape) -> Result<String> 
         before,
         after,
     } = reorder;
-    let from = project.shape_position(id)?;
-    let last = project.shapes().count() - 1;
+    let (part, from) = project.locate(id)?;
+    let last = project.parts[part].shapes.len() - 1;
     // Positions of neighbours are worked out as if the shape were already taken out.
     let without = |neighbour: &str| -> Result<usize> {
         if neighbour == id {
@@ -99,7 +103,14 @@ pub fn reorder(project: &mut Project, reorder: &ReorderShape) -> Result<String> 
                 "shape {id:?} cannot be placed next to itself"
             )));
         }
-        let at = project.shape_position(neighbour)?;
+        let (other, at) = project.locate(neighbour)?;
+        if other != part {
+            let [here, there] = [part, other].map(|part| &project.parts[part].name);
+            return Err(Error::invalid(format!(
+                "shape {id:?} is in part {here:?} and {neighbour:?} in part {there:?}, and the \
+                 order counts only within one: use move_shapes to change its part"
+            )));
+        }
         Ok(if at > from { at - 1 } else { at })
     };
     let to = match (position, before, after) {
@@ -117,7 +128,7 @@ pub fn reorder(project: &mut Project, reorder: &ReorderShape) -> Result<String> 
             ));
         }
     };
-    let shapes = project.shapes_mut();
+    let shapes = &mut project.parts[part].shapes;
     let shape = shapes.remove(from);
     shapes.insert(to, shape);
     Ok(id.clone())

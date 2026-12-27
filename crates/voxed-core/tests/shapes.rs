@@ -10,11 +10,15 @@ use voxed_core::editor::{Author, Editor};
 use voxed_core::error::Kind;
 
 fn count(shape: serde_json::Value) -> usize {
-    model(json!([shape])).built().grid.count()
+    model(json!([shape])).built().parts[0].grid.count()
 }
 
 fn filled(editor: &Editor) -> Vec<[i32; 3]> {
-    editor.built().grid.filled().map(|(cell, _)| cell).collect()
+    editor.built().parts[0]
+        .grid
+        .filled()
+        .map(|(cell, _)| cell)
+        .collect()
 }
 
 #[test]
@@ -22,7 +26,7 @@ fn a_box_fills_exactly_its_size() {
     let editor = model(json!([
         {"op": "add_shape", "kind": "box", "color": "rust", "at": [-2, 3, 4], "size": [2, 3, 5]}
     ]));
-    let grid = &editor.built().grid;
+    let grid = &editor.built().parts[0].grid;
     assert_eq!(grid.count(), 30);
     let bounds = grid.filled_bounds().unwrap();
     assert_eq!((bounds.min, bounds.max), ([-2, 3, 4], [0, 6, 9]));
@@ -35,7 +39,7 @@ fn round_shapes_touch_every_side_and_have_about_the_right_volume() {
             let editor = model(json!([
                 {"op": "add_shape", "kind": kind, "color": "rust", "at": [0, 0, 0], "size": size}
             ]));
-            let grid = &editor.built().grid;
+            let grid = &editor.built().parts[0].grid;
             assert_eq!(
                 grid.filled_bounds().unwrap().size(),
                 size,
@@ -118,9 +122,14 @@ fn shapes_apply_in_order_and_recolouring_never_fills() {
         {"op": "add_shape", "id": "c", "kind": "box", "mode": "recolour", "color": "bone", "at": [1, 0, 0], "size": [9, 1, 1]}
     ]));
     assert_eq!(filled(&editor), [[2, 0, 0], [3, 0, 0]]);
-    assert_eq!(editor.built().changed, [4, 2, 2]);
+    assert_eq!(editor.built().parts[0].changed, [4, 2, 2]);
     let bone = editor.project().palette.index("bone").unwrap();
-    assert!(editor.built().grid.filled().all(|(_, color)| color == bone));
+    assert!(
+        editor.built().parts[0]
+            .grid
+            .filled()
+            .all(|(_, color)| color == bone)
+    );
 
     let moved = operations(json!([{"op": "reorder_shape", "id": "b", "position": 0}]));
     editor.apply(Author::Person, &moved).unwrap();
@@ -218,7 +227,10 @@ fn a_box_section_makes_a_slanted_bar_with_flat_sides_and_ends() {
     ] {
         let editor = model(json!([{"op": "add_shape", "kind": "line", "section": "box",
             "color": "rust", "from": [0, 0, 0], "to": to, "thickness": [2, 3]}]));
-        assert_eq!(editor.built().grid.filled_bounds().unwrap().size(), size);
+        assert_eq!(
+            editor.built().parts[0].grid.filled_bounds().unwrap().size(),
+            size
+        );
         assert_eq!(
             editor.project().shapes().next().unwrap().bounds().size(),
             size

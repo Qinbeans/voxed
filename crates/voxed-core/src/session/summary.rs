@@ -1,11 +1,14 @@
 //! Projects described in numbers, for those who cannot see them.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::Serialize;
+use serde_json::{Map, Value, json};
 
-use crate::document::{PaletteColor, Point};
+use crate::document::{PaletteColor, Point, Pose, Seat};
 use crate::editor::{Editor, Version};
+use crate::mesh::Mesh;
 use crate::shapes::ShapeSpec;
 use crate::voxels::Bounds;
 
@@ -14,11 +17,15 @@ const CELLS_SHOWN: usize = 48;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ModelSummary {
+    /// Of all parts. Where parts overlap, both count.
     pub voxels: usize,
     /// `min` to `max`, with `max` just past the last cell. `None` for an empty model.
     pub bounds: Option<Bounds>,
     pub size: Option<[i32; 3]>,
     pub shapes: usize,
+    /// Only when there are several.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voxels_by_part: Option<Map<String, Value>>,
 }
 
 /// What a shape does where it is.
@@ -36,7 +43,7 @@ pub struct ShapeEffect {
 /// A shape as listed. Long lists of cells are cut short.
 #[derive(Clone, Debug, Serialize)]
 pub struct ShapeSummary {
-    /// Place in the list; later shapes win.
+    /// Place in its part's list; later shapes win.
     pub position: usize,
     #[serde(flatten)]
     pub spec: ShapeSpec,
@@ -67,23 +74,47 @@ pub struct ProjectSummary {
     pub triangles: Option<usize>,
     pub undo_steps: usize,
     pub redo_steps: usize,
-    pub points: Vec<Point>,
+    pub parts: Vec<PartPlace>,
+    pub points: Vec<PointPlace>,
+    pub poses: BTreeMap<String, Pose>,
     pub palette: Vec<ColorSummary>,
 }
 
+/// A part and what it sits on. The parts' own listing says more.
+#[derive(Clone, Debug, Serialize)]
+pub struct PartPlace {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub on: Option<Seat>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PointPlace {
+    #[serde(flatten)]
+    pub point: Point,
+    pub part: String,
+}
+
 pub fn model(version: &Version) -> ModelSummary {
-    let grid = &version.built.grid;
-    let bounds = grid.filled_bounds();
+    let built = &version.built;
+    let bounds = built.filled_bounds();
+    let by_part = || {
+        let parts = version.project.parts.iter().zip(&built.parts);
+        parts
+            .map(|(part, built)| (part.name.clone(), json!(built.grid.count())))
+            .collect()
+    };
     ModelSummary {
-        voxels: grid.count(),
+        voxels: built.count(),
         bounds,
         size: bounds.map(|bounds| bounds.size()),
         shapes: version.project.shapes().count(),
+        voxels_by_part: (built.parts.len() > 1).then(by_part),
     }
 }
 
 pub fn effects(version: &Version) -> impl Iterator<Item = ShapeEffect> {
-    let changed = version.built.changed.iter();
+    let changed = version.built.parts.iter().flat_map(|part| &part.changed);
     let shapes = version.project.shapes().zip(changed);
     shapes.map(|(shape, changed)| ShapeEffect {
         id: shape.id.clone(),
@@ -97,10 +128,17 @@ pub fn effects(version: &Version) -> impl Iterator<Item = ShapeEffect> {
 }
 
 pub fn shapes(version: &Version) -> Vec<ShapeSummary> {
-    let shapes = version.project.shapes().zip(effects(version)).enumerate();
-    shapes
-        .map(|(position, (shape, effect))| {
+    let parts = &version.project.parts;
+    let placed = parts.iter().flat_map(|part| {
+        let shapes = part.shapes.iter().enumerate();
+        shapes.map(move |(position, shape)| (part, position, shape))
+    });
+    placed
+        .zip(effects(version))
+        .map(|((part, position, shape), effect)| {
             let mut spec = ShapeSpec::from(shape.clone());
+            // As it is given to add_shape.
+            spec.part = (parts.len() > 1).then(|| part.name.clone());
             let cells = spec
                 .cells
                 .as_mut()
@@ -124,9 +162,10 @@ pub fn shapes(version: &Version) -> Vec<ShapeSummary> {
 /// `version` is the one to describe: without or with what is being dragged.
 pub fn project(editor: &Editor, version: &Version, file: Option<PathBuf>) -> ProjectSummary {
     let project = &version.project;
-    let grid = &version.built.grid;
     let mut used = [0; 256];
-    grid.filled()
+    let grids = version.built.parts.iter().map(|part| &part.grid);
+    grids
+        .flat_map(|grid| grid.filled())
         .for_each(|(_, color)| used[usize::from(color)] += 1);
     let colors = project.palette.colors.iter().enumerate();
     ProjectSummary {
@@ -134,10 +173,28 @@ pub fn project(editor: &Editor, version: &Version, file: Option<PathBuf>) -> Pro
         file,
         unsaved_changes: editor.is_unsaved(),
         model: model(version),
-        triangles: version.mesh().ok().map(|mesh| mesh.triangle_count()),
+        triangles: version
+            .meshes()
+            .ok()
+            .map(|meshes| meshes.iter().map(Mesh::triangle_count).sum()),
         undo_steps: editor.undo_steps(),
         redo_steps: editor.redo_steps(),
-        points: project.points.clone(),
+        parts: project
+            .parts
+            .iter()
+            .map(|part| PartPlace {
+                name: part.name.clone(),
+                on: part.on.clone(),
+            })
+            .collect(),
+        points: project
+            .points()
+            .map(|(part, point)| PointPlace {
+                point: point.clone(),
+                part: part.name.clone(),
+            })
+            .collect(),
+        poses: project.poses.clone(),
         palette: colors
             .map(|(position, color)| ColorSummary {
                 color: color.clone(),
