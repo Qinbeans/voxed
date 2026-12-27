@@ -108,22 +108,33 @@ Projects are readable JSON, so changes show up in git.
 z up. A project with one part and nothing else is exported as `NAME.vox`, with its points in
 `NAME.points.json`. Any other gets a rig, `NAME.rig.json`:
 
-| Export | Files |
-| --- | --- |
-| Default | `gun.vox` with one model for each part, and `gun.rig.json` |
+| Export     | Files                                                                            |
+| ---------- | -------------------------------------------------------------------------------- |
+| Default    | `gun.vox` with one model for each part, and `gun.rig.json`                       |
 | `separate` | `gun.PART.vox` and `gun.PART.rig.json` for each part, and `gun.rig.json` for all |
-| `part` | `NAME.vox` and `NAME.rig.json` for that part alone |
+| `part`     | `NAME.vox` and `NAME.rig.json` for that part alone                               |
 
 ```json
 {
-  "name": "Gun",
-  "parts": [
-    { "name": "body", "model": "gun.vox#0", "joint": [8, 2, 0], "attach": [0, 0, 0],
-      "points": { "stock": [8, 0, 32], "sight": [8, 38, 49] } },
-    { "name": "stock", "model": "gun.vox#1", "joint": [15, 80, 46], "attach": [16, 0, 33],
-      "parent": "body", "mount": { "point": "stock", "position": [7, 80, 45] } }
-  ],
-  "poses": { "folded": { "stock": { "turn": [0, 0, 180], "move": [0, 0, 0] } } }
+	"name": "Gun",
+	"parts": [
+		{
+			"name": "body",
+			"model": "gun.vox#0",
+			"joint": [8, 2, 0],
+			"attach": [0, 0, 0],
+			"points": { "stock": [8, 0, 32], "sight": [8, 38, 49] }
+		},
+		{
+			"name": "stock",
+			"model": "gun.vox#1",
+			"joint": [15, 80, 46],
+			"attach": [16, 0, 33],
+			"parent": "body",
+			"mount": { "point": "stock", "position": [7, 80, 45] }
+		}
+	],
+	"poses": { "folded": { "stock": { "turn": [0, 0, 180], "move": [0, 0, 0] } } }
 }
 ```
 
