@@ -8,6 +8,7 @@ use rmcp::handler::server::tool::ToolCallContext;
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use voxed_core::document::Pose;
 use voxed_core::input;
 
 /// The `tool` macro finds the arguments, and so their schema, by this type's name.
@@ -35,4 +36,15 @@ impl<P: JsonSchema> JsonSchema for Parameters<P> {
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
         P::json_schema(generator)
     }
+}
+
+/// How a pose is described to agents. It is read by `voxed_core`, whose errors say more than
+/// those of a choice between two types.
+#[derive(JsonSchema)]
+#[serde(untagged)]
+#[schemars(inline)]
+#[expect(dead_code, reason = "only its schema is used")]
+pub enum PoseArgument {
+    Name(String),
+    WrittenOut(Pose),
 }

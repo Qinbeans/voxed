@@ -32,7 +32,8 @@ it. Their steps are not yours to undo, and unsaved work cannot be discarded. ";
 const REST: &str = "\
 Give each shape an id you will remember; call capture often and look at the picture; correct \
 with edit_shape rather than starting again. Colors are palette names: describe_project lists \
-them. Name the places the game needs, such as a grip or a muzzle, with set_point. Work is only \
+them. Name the places the game needs, such as a grip or a muzzle, with set_point. A model whose \
+pieces move or are swapped has parts: name the point a piece sits on, then add_part. Work is only \
 kept by save_project; export writes the .vox for the game. File paths are relative to the \
 project's folder.";
 
@@ -51,6 +52,7 @@ impl VoxedMcp {
                 + Self::voxel_tools()
                 + Self::color_tools()
                 + Self::point_tools()
+                + Self::part_tools()
                 + Self::history_tools()
                 + Self::picture_tools()
                 + Self::export_tools(),

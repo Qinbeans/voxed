@@ -3,6 +3,7 @@
 mod project;
 
 use voxed_core::Result;
+use voxed_core::export::Choice;
 
 use crate::cli::Command;
 
@@ -14,7 +15,21 @@ pub fn run(command: Command) -> Result<()> {
             project,
             output,
             picture,
-        } => project::capture(&project, &output, &picture.into()),
-        Command::Export { project, output } => project::export(&project, &output),
+            look,
+        } => project::capture(&project, &output, &picture.into(), &look.into()),
+        Command::Parts { project, pose } => project::parts(&project, pose),
+        Command::Export {
+            project,
+            output,
+            part,
+            separate,
+        } => {
+            let choice = match part {
+                Some(part) => Choice::Part(part),
+                None if separate => Choice::Separate,
+                None => Choice::Whole,
+            };
+            project::export(&project, &output, &choice)
+        }
     }
 }

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, State, Wry};
 use tauri_plugin_dialog::{DialogExt as _, FileDialogBuilder};
 use voxed_core::Error;
+use voxed_core::export::{Choice, VOX_EXTENSION};
 use voxed_core::files::PROJECT_EXTENSION;
 use voxed_core::session::Exported;
 use voxed_mcp::shared::Shared;
@@ -16,8 +17,6 @@ use voxed_mcp::shared::Shared;
 use super::Answer;
 use crate::snapshot::Snapshot;
 use crate::state::{open, split};
-
-const VOX_EXTENSION: &str = ".vox";
 
 /// `discard` is the person's answer to the question about unsaved changes.
 #[tauri::command(async)]
@@ -86,9 +85,9 @@ pub fn export_model(app: AppHandle, state: State<'_, Arc<Shared>>) -> Answer<Opt
         return Ok(None);
     };
     let (folder, file) = split(&path)?;
-    Ok(Some(
-        state.with(|session| session.export_vox_to(folder, file))?,
-    ))
+    Ok(Some(state.with(|session| {
+        session.export_to(folder, file, &Choice::Whole)
+    })?))
 }
 
 fn unsaved() -> Error {

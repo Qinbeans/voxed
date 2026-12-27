@@ -4,6 +4,7 @@
 mod colors;
 mod export;
 mod history;
+mod parts;
 mod pictures;
 mod points;
 mod project;

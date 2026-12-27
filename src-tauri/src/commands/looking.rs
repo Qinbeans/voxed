@@ -22,7 +22,7 @@ pub fn snapshot(state: State<'_, Arc<Shared>>) -> Answer<Snapshot> {
 pub fn model_mesh(state: State<'_, Arc<Shared>>) -> Answer<Response> {
     let bytes = state.with(|session| {
         let shown = session.editor()?.shown();
-        Ok::<_, voxed_core::Error>(to_buffers(shown.mesh()?, &shown.project.palette))
+        Ok::<_, voxed_core::Error>(to_buffers(shown.meshes()?, &shown.project.palette))
     });
     Ok(Response::new(bytes?))
 }

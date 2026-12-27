@@ -25,7 +25,9 @@ fn projects_are_described_drawn_and_exported() {
     for arguments in [
         ["capture", PROJECT, "a.png", "--view=three-quarter"],
         ["capture", PROJECT, "b.png", "--yaw=-20"],
+        ["capture", PROJECT, "c.png", "--part=main"],
         ["export", PROJECT, "a.vox", ""],
+        ["export", PROJECT, "b.vox", "--part=main"],
     ] {
         let arguments = arguments.map(str::trim);
         let used = arguments.iter().filter(|argument| !argument.is_empty());
@@ -37,6 +39,15 @@ fn projects_are_described_drawn_and_exported() {
         );
         assert!(folder.path().join(arguments[2]).exists());
     }
+}
+
+#[test]
+fn parts_are_listed() {
+    let folder = tempfile::tempdir().unwrap();
+    let listed = voxed(folder.path(), &["parts", PROJECT]);
+    let about: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert_eq!(about["parts"][0]["name"], "main");
+    assert_eq!(about["overlaps"], serde_json::json!([]));
 }
 
 #[test]

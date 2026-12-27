@@ -6,12 +6,12 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use voxed_core::Result;
 use voxed_core::render::{PictureRequest, Shot};
-use voxed_core::session::Session;
+use voxed_core::session::{Look, Session};
 
-use crate::parameters::Parameters;
+use crate::parameters::{Parameters, PoseArgument};
 use crate::server::{VoxedMcp, failure};
 
 #[derive(Deserialize, JsonSchema)]
@@ -38,6 +38,17 @@ struct Capture {
     /// Mark the named points, on top of the model.
     #[serde(default)]
     points: bool,
+    /// Show the parts in this pose: its name, or one written out, such as
+    /// {"stock": {"turn": [0, 0, 180]}}. Default: as modelled.
+    #[serde(default)]
+    #[schemars(with = "Option<PoseArgument>")]
+    pose: Option<Value>,
+    /// Show only these parts.
+    #[serde(default)]
+    parts: Vec<String>,
+    /// Leave out these parts, and what sits on them.
+    #[serde(default)]
+    hide: Vec<String>,
     /// Also save the picture here, ending in .png.
     file: Option<String>,
 }
@@ -54,7 +65,12 @@ impl Capture {
             grid: self.grid,
             points: self.points,
         };
-        let picture = session.capture(&request.options()?)?;
+        let look = Look {
+            pose: self.pose.clone(),
+            parts: self.parts.clone(),
+            hide: self.hide.clone(),
+        };
+        let picture = session.capture(&request.options()?, &look)?;
         let png = picture.image.to_png()?;
         let mut about = json!({ "panels": picture.panels });
         if let Some(file) = &self.file {
@@ -70,7 +86,7 @@ impl Capture {
 #[tool_router(router = picture_tools, vis = "pub(crate)")]
 impl VoxedMcp {
     #[tool(
-        description = "Take a picture of the model and return it as an image, with the axes and coordinate ranges drawn on. There is no perspective, so sizes can be compared. Look after every few changes."
+        description = "Take a picture of the model, all parts together unless parts or hide says otherwise, and return it as an image, with the axes and coordinate ranges drawn on. There is no perspective, so sizes can be compared. Look after every few changes."
     )]
     fn capture(&self, Parameters(args): Parameters<Capture>) -> CallToolResult {
         self.shared()

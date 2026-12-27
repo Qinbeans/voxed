@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use voxed_core::render::{PictureRequest, Shot};
+use voxed_core::session::Look;
 
 #[derive(Parser)]
 #[command(
@@ -37,13 +38,29 @@ pub enum Command {
         output: PathBuf,
         #[command(flatten)]
         picture: PictureArgs,
+        #[command(flatten)]
+        look: LookArgs,
+    },
+    /// List a project's parts, their points and overlaps, and the poses, as JSON
+    Parts {
+        /// A .voxed.json file
+        project: PathBuf,
+        /// As they are in this pose
+        #[arg(long)]
+        pose: Option<String>,
     },
     /// Write a project as a MagicaVoxel .vox for the game
     Export {
         /// A .voxed.json file
         project: PathBuf,
-        /// The .vox to write
+        /// The .vox to write. How the parts fit together goes beside it, as .rig.json
         output: PathBuf,
+        /// Only this part
+        #[arg(long, value_name = "NAME", conflicts_with = "separate")]
+        part: Option<String>,
+        /// Every part in a file of its own, named after the output and the part
+        #[arg(long)]
+        separate: bool,
     },
 }
 
@@ -70,6 +87,29 @@ pub struct PictureArgs {
     /// Mark the project's named points
     #[arg(long)]
     points: bool,
+}
+
+#[derive(Args)]
+pub struct LookArgs {
+    /// Show the parts in this pose
+    #[arg(long)]
+    pose: Option<String>,
+    /// Show only this part; may be given several times
+    #[arg(long, value_name = "NAME", conflicts_with = "hide")]
+    part: Vec<String>,
+    /// Leave out this part and what sits on it; may be given several times
+    #[arg(long, value_name = "NAME")]
+    hide: Vec<String>,
+}
+
+impl From<LookArgs> for Look {
+    fn from(args: LookArgs) -> Self {
+        Self {
+            pose: args.pose.map(Into::into),
+            parts: args.part,
+            hide: args.hide,
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
