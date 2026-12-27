@@ -79,6 +79,8 @@ export const strings = {
 		top: "Top",
 		threeQuarter: "3/4",
 		fit: "Fit",
+		ps1: "PS1",
+		ps1Title: "Low resolution and wobbling vertices, as in the game",
 		noWebgl: "The 3D view needs WebGL, which this system did not provide.",
 	},
 	agents: {

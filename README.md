@@ -38,6 +38,9 @@ target/release/voxed-app crate.voxed.json
 - Click a shape to select it. Arrows move it, cubes resize it, and yellow balls are the ends of a
   line. Escape takes a drag back.
 - Drag to turn the view, right-drag to shift it, scroll to zoom.
+- **PS1** above the view shows the model roughly as the game draws it: 240 lines of pixels, and
+  vertices that snap to those pixels, so edges jump as the view turns or a clip plays. The names of
+  points are left out in it.
 - If the model has poses or clips, choose one in the bar below it. A clip plays, pauses, steps, repeats
   and goes slower there. Go back to **As modelled** to edit.
 - Ctrl+Z, Ctrl+Shift+Z, Ctrl+S, Ctrl+O, Ctrl+N, and Delete do what you expect.

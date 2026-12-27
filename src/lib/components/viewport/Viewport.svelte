@@ -15,6 +15,8 @@
 	let canvas: HTMLCanvasElement;
 	let view = $state.raw<ModelView | null>(null);
 	let failed = $state(false);
+	/** A preview of the game's look. It is only about drawing, so nothing else knows of it. */
+	let ps1 = $state(false);
 	/** The shape as it was when the drag began, which is what movement counts from. */
 	let dragged: Shape | null = null;
 
@@ -43,6 +45,7 @@
 		view?.setPlaces(project.player.frame?.parts ?? null, project.player.motion?.bounds ?? null),
 	);
 	$effect(() => view?.setSelection(project.selected));
+	$effect(() => view?.setPs1(ps1));
 	$effect(() => view?.setPoints(project.project?.points ?? []));
 	$effect(() => {
 		if (project.activity) view?.flash(project.activity.places);
@@ -75,6 +78,16 @@
 			{/each}
 			<Button variant="secondary" size="xs" onclick={() => view?.look(null)}>
 				{strings.view.fit}
+			</Button>
+			<Button
+				variant={ps1 ? "default" : "secondary"}
+				size="xs"
+				class="ml-2"
+				title={strings.view.ps1Title}
+				aria-pressed={ps1}
+				onclick={() => (ps1 = !ps1)}
+			>
+				{strings.view.ps1}
 			</Button>
 		</div>
 		{#if project.activity}
