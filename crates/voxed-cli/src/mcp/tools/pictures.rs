@@ -2,7 +2,6 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock};
 use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
@@ -12,6 +11,7 @@ use voxed_core::Result;
 use voxed_core::render::{PictureRequest, Shot};
 use voxed_core::session::Session;
 
+use crate::mcp::parameters::Parameters;
 use crate::mcp::server::{VoxedMcp, failure};
 
 #[derive(Deserialize, JsonSchema)]
@@ -35,6 +35,9 @@ struct Capture {
     /// Draw the edges between voxels, for counting them.
     #[serde(default)]
     grid: bool,
+    /// Mark the named points, on top of the model.
+    #[serde(default)]
+    points: bool,
     /// Also save the picture here, ending in .png.
     file: Option<String>,
 }
@@ -49,6 +52,7 @@ impl Capture {
             look_at: self.look_at,
             size: self.size,
             grid: self.grid,
+            points: self.points,
         };
         let picture = session.capture(&request.options()?)?;
         let png = picture.image.to_png()?;

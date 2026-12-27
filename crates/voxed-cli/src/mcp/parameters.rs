@@ -1,0 +1,38 @@
+//! A tool's arguments. Like rmcp's own `Parameters`, except that errors name the field.
+
+use std::borrow::Cow;
+
+use rmcp::ErrorData;
+use rmcp::handler::server::common::FromContextPart;
+use rmcp::handler::server::tool::ToolCallContext;
+use schemars::{JsonSchema, Schema, SchemaGenerator};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use voxed_core::input;
+
+/// The `tool` macro finds the arguments, and so their schema, by this type's name.
+pub struct Parameters<P>(pub P);
+
+impl<S, P: DeserializeOwned> FromContextPart<ToolCallContext<'_, S>> for Parameters<P> {
+    fn from_context_part(context: &mut ToolCallContext<S>) -> Result<Self, ErrorData> {
+        let arguments = context.arguments.take().unwrap_or_default();
+        input::read(Value::Object(arguments))
+            .map(Self)
+            // With exactly this beginning, rmcp hands the message to the agent as the tool's
+            // answer rather than failing the request.
+            .map_err(|error| {
+                let message = format!("failed to deserialize parameters: {}", error.message);
+                ErrorData::invalid_params(message, None)
+            })
+    }
+}
+
+impl<P: JsonSchema> JsonSchema for Parameters<P> {
+    fn schema_name() -> Cow<'static, str> {
+        P::schema_name()
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        P::json_schema(generator)
+    }
+}

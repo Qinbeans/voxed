@@ -9,6 +9,7 @@ use serde_json::{Map, Value, json};
 use super::json;
 use crate::document::Project;
 use crate::error::{Error, Result};
+use crate::input;
 
 pub const PROJECT_EXTENSION: &str = ".voxed.json";
 
@@ -27,10 +28,9 @@ pub fn to_text(project: &Project) -> Result<String> {
 }
 
 pub fn from_text(text: &str) -> Result<Project> {
-    let broken = |error: serde_json::Error| {
-        Error::invalid(format!("this is not a valid project file: {error}"))
-    };
-    let Value::Object(mut file) = serde_json::from_str(text).map_err(broken)? else {
+    let Value::Object(mut file) = serde_json::from_str(text)
+        .map_err(|error| Error::invalid(format!("this is not valid JSON: {error}")))?
+    else {
         return Err(Error::invalid("a project file must hold a JSON object"));
     };
     if file.remove("format") != Some(json!(FORMAT)) {
@@ -45,7 +45,7 @@ pub fn from_text(text: &str) -> Result<Project> {
             version.unwrap_or_default()
         )));
     }
-    let project: Project = serde_json::from_value(Value::Object(file)).map_err(broken)?;
+    let project: Project = input::read(Value::Object(file))?;
     project.check()?;
     Ok(project)
 }

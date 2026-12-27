@@ -11,7 +11,10 @@ pub fn editor() -> Editor {
 
 /// Operations as an agent writes them.
 pub fn operations(value: Value) -> Vec<Operation> {
-    serde_json::from_value(value).unwrap()
+    let Value::Array(values) = value else {
+        panic!("a list of operations");
+    };
+    Operation::read_all(values).unwrap()
 }
 
 pub fn model(value: Value) -> Editor {

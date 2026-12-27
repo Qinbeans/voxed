@@ -22,6 +22,9 @@ const fn face(axis: usize, positive: bool, u: usize, v: usize, shade: f32) -> Fa
     }
 }
 
+/// Brightness by how open a corner is, from tucked away to free.
+pub const OPENNESS: [f32; 4] = [0.55, 0.72, 0.86, 1.0];
+
 pub static FACES: [Face; 6] = [
     face(0, true, 1, 2, 0.78),
     face(0, false, 2, 1, 0.66),

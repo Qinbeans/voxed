@@ -1,11 +1,11 @@
 //! Starting, opening, saving and describing a project.
 
-use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
 use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::mcp::parameters::Parameters;
 use crate::mcp::server::VoxedMcp;
 
 #[derive(Deserialize, JsonSchema)]

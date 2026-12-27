@@ -189,3 +189,94 @@ fn errors_name_the_fields_a_kind_takes() {
         assert!(message.contains(part), "{message}");
     }
 }
+
+#[test]
+fn a_box_section_makes_a_slanted_bar_with_flat_sides_and_ends() {
+    // The pistol grip: 4 wide, 8 deep, leaning 5 back over 12 up.
+    let editor = model(
+        json!([{"op": "add_shape", "kind": "line", "section": "box", "color": "rust",
+        "from": [2, 8, 12], "to": [2, 3, 0], "thickness": [4, 8]}]),
+    );
+    let cells = filled(&editor);
+    assert_eq!(cells.len(), 4 * 8 * 13);
+    for z in 0..=12 {
+        let slice: Vec<_> = cells.iter().filter(|cell| cell[2] == z).collect();
+        let side = |axis: usize| {
+            let along = slice.iter().map(|cell| cell[axis]);
+            (along.clone().min().unwrap(), along.max().unwrap())
+        };
+        assert_eq!((slice.len(), side(0)), (32, (1, 4)));
+        assert_eq!(side(1).1 - side(1).0, 7);
+    }
+    // Along the other axes, width and height are the ones left over, in order.
+    for (to, size) in [
+        ([9, 0, 0], [10, 2, 3]),
+        ([0, 9, 0], [2, 10, 3]),
+        ([0, 0, 9], [2, 3, 10]),
+    ] {
+        let editor = model(json!([{"op": "add_shape", "kind": "line", "section": "box",
+            "color": "rust", "from": [0, 0, 0], "to": to, "thickness": [2, 3]}]));
+        assert_eq!(editor.built().grid.filled_bounds().unwrap().size(), size);
+        assert_eq!(
+            editor.project().shapes().next().unwrap().bounds().size(),
+            size
+        );
+    }
+}
+
+#[test]
+fn a_round_line_takes_one_thickness() {
+    let shape = |fields: serde_json::Value| {
+        let mut line =
+            json!({"id": "a", "kind": "line", "color": "rust", "from": [0, 0, 0], "to": [5, 0, 0]});
+        line.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        serde_json::from_value::<voxed_core::shapes::Shape>(line)
+    };
+    let error = shape(json!({"thickness": [2, 3]})).unwrap_err().to_string();
+    assert!(error.contains("one number for section"), "{error}");
+    assert!(shape(json!({"thickness": 33})).is_err());
+    assert!(shape(json!({"thickness": 33, "section": "box"})).is_ok());
+    assert!(shape(json!({"thickness": [2, 256], "section": "box"})).is_err());
+    let error = shape(json!({"thickness": [1, 2, 3]}))
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("[width, height]"), "{error}");
+}
+
+#[test]
+fn repeats_make_a_row_that_mirrors_whole() {
+    let editor = model(
+        json!([{"op": "add_shape", "kind": "box", "color": "rust", "at": [0, 0, 0],
+        "size": [1, 1, 4], "repeat": {"count": 4, "step": [0, 2, 0]}, "mirror": {"x": 3}}]),
+    );
+    let cells = filled(&editor);
+    assert_eq!(cells.len(), 4 * 4 * 2);
+    let foot: Vec<_> = cells.iter().filter(|cell| cell[2] == 0).copied().collect();
+    let expected = [0, 5].map(|x| [0, 2, 4, 6].map(|y| [x, y, 0]));
+    assert_eq!(foot, expected.concat());
+    let bounds = editor.project().shapes().next().unwrap().bounds();
+    assert_eq!((bounds.min, bounds.max), ([0, 0, 0], [6, 7, 4]));
+}
+
+#[test]
+fn repeats_respect_the_limits() {
+    let mut editor = common::editor();
+    for (size, repeat) in [
+        ([1, 1, 1], json!({"count": 0, "step": [1, 0, 0]})),
+        ([1, 1, 1], json!({"count": 2, "step": [0, 0, 0]})),
+        (
+            [1, 1, 1],
+            json!({"count": 2_000_000_000, "step": [1, 0, 0]}),
+        ),
+        ([1, 1, 1], json!({"count": 2, "step": [i32::MIN, 0, 0]})),
+        // Too long a row, and too much work.
+        ([1, 1, 1], json!({"count": 100, "step": [3, 0, 0]})),
+        ([200, 200, 200], json!({"count": 50, "step": [1, 0, 0]})),
+    ] {
+        let add = operations(json!([{"op": "add_shape", "kind": "box", "color": "rust",
+            "at": [0, 0, 0], "size": size, "repeat": repeat}]));
+        assert!(editor.apply(&add).is_err(), "{repeat}");
+    }
+}

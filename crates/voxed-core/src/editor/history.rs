@@ -46,6 +46,12 @@ impl History {
         Some(label)
     }
 
+    /// Every project remembered, for what is not a step of its own.
+    pub fn projects_mut(&mut self) -> impl Iterator<Item = &mut Project> {
+        let steps = self.undo.iter_mut().chain(&mut self.redo);
+        steps.map(|step| &mut step.project)
+    }
+
     pub fn undo_steps(&self) -> usize {
         self.undo.len()
     }

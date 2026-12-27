@@ -4,7 +4,9 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{Axis, Block, Cell, Direction, Geometry, Mirror, Mode, Shape};
+use super::{
+    Axis, Block, Cell, Direction, Geometry, Mirror, Mode, Repeat, Section, Shape, Thickness,
+};
 use crate::error::{Error, Result, list};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -40,7 +42,7 @@ impl Kind {
             Self::Cylinder => (&["at", "size"], &["axis"]),
             Self::Cone => (&["at", "size"], &["direction"]),
             Self::Wedge => (&["at", "size"], &["direction", "flat"]),
-            Self::Line => (&["from", "to"], &["thickness"]),
+            Self::Line => (&["from", "to"], &["section", "thickness"]),
             Self::Voxels => (&["cells"], &[]),
         }
     }
@@ -53,7 +55,7 @@ impl Kind {
 
 /// A shape. Which fields apply depends on kind:
 /// box, sphere: at, size. cylinder: at, size, axis. cone: at, size, direction.
-/// wedge: at, size, direction, flat. line: from, to, thickness. voxels: cells.
+/// wedge: at, size, direction, flat. line: from, to, section, thickness. voxels: cells.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShapeSpec {
@@ -91,16 +93,37 @@ pub struct ShapeSpec {
     /// Line: the cell it ends in, which is filled too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<Cell>,
-    /// Line: how thick, 1 to 32. Default 1.
+    /// Line: "round" (default), or "box" for a slanted bar with flat sides and ends, such as a
+    /// pistol grip.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub thickness: Option<i32>,
+    pub section: Option<Section>,
+    /// Line: how thick. Default 1. Round: 1 to 32. Box: a number or [width, height], 1 to 255,
+    /// measured straight across the line's longest axis: for a line mostly along z they are x
+    /// and y, along y they are x and z, along x they are y and z.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thickness: Option<Thickness>,
     /// Mirror planes, for example {"x": 8}. A plane lies between cells: the middle of a
     /// model filling x 0 to 16 is 8. A half, such as 8.5, is the middle of a cell.
     #[serde(default, skip_serializing_if = "Mirror::is_none")]
     pub mirror: Mirror,
+    /// Place the shape several times in a row, for example {"count": 4, "step": [0, 2, 0]}.
+    /// Mirroring reflects the whole row.
+    #[serde(default, skip_serializing_if = "Repeat::is_none")]
+    pub repeat: Repeat,
     /// Voxels: every cell, as [[x, y, z], ...].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cells: Option<Vec<Cell>>,
+}
+
+/// More, or less, of a shape on one side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
+pub struct Grow {
+    /// The side that moves.
+    pub side: Direction,
+    /// How many voxels outwards; negative is inwards.
+    pub by: i32,
 }
 
 /// Changes to a shape: only the fields given change.
@@ -131,12 +154,19 @@ pub struct ShapePatch {
     pub from: Option<Cell>,
     /// Line: the cell it ends in.
     pub to: Option<Cell>,
-    /// Line: how thick, 1 to 32.
-    pub thickness: Option<i32>,
+    /// Line: "round" or "box".
+    pub section: Option<Section>,
+    /// Line: how thick; a number, or [width, height] with section "box".
+    pub thickness: Option<Thickness>,
     /// New mirror planes, replacing all the old ones; {} turns mirroring off.
     pub mirror: Option<Mirror>,
+    /// New repeat, as {"count": 4, "step": [0, 2, 0]}; a count of 1 turns it off.
+    pub repeat: Option<Repeat>,
     /// Voxels: every cell, replacing the old ones.
     pub cells: Option<Vec<Cell>>,
+    /// Make it longer on one side only, for example {"side": "+y", "by": 2}. Negative shortens.
+    /// Not for lines and voxels.
+    pub grow: Option<Grow>,
     /// Move the shape by [x, y, z], after the other changes. Mirror planes stay put.
     pub move_by: Option<Cell>,
 }
@@ -152,6 +182,7 @@ impl ShapeSpec {
             ("flat", self.flat.is_some()),
             ("from", self.from.is_some()),
             ("to", self.to.is_some()),
+            ("section", self.section.is_some()),
             ("thickness", self.thickness.is_some()),
             ("cells", self.cells.is_some()),
         ];
@@ -174,6 +205,7 @@ impl ShapeSpec {
         keep(kind, "flat", &mut self.flat);
         keep(kind, "from", &mut self.from);
         keep(kind, "to", &mut self.to);
+        keep(kind, "section", &mut self.section);
         keep(kind, "thickness", &mut self.thickness);
         keep(kind, "cells", &mut self.cells);
         if self.mode == Mode::Cut {
@@ -224,7 +256,8 @@ impl ShapeSpec {
             Kind::Line => Geometry::Line {
                 from: self.from.unwrap_or_default(),
                 to: self.to.unwrap_or_default(),
-                thickness: self.thickness.unwrap_or(1),
+                section: self.section.unwrap_or_default(),
+                thickness: self.thickness.unwrap_or_default().0,
             },
             Kind::Voxels => {
                 // Sorted, so the same cells always make the same file.
@@ -251,6 +284,7 @@ impl TryFrom<ShapeSpec> for Shape {
                 mode: spec.mode,
                 color: spec.color.clone(),
                 mirror: spec.mirror,
+                repeat: spec.repeat,
                 geometry,
             };
             shape.check().map(|()| shape)
@@ -282,8 +316,10 @@ impl From<Shape> for ShapeSpec {
             flat: None,
             from: None,
             to: None,
+            section: None,
             thickness: None,
             mirror: shape.mirror,
+            repeat: shape.repeat,
             cells: None,
         };
         let mut place = |block: Block| {
@@ -312,11 +348,14 @@ impl From<Shape> for ShapeSpec {
             Geometry::Line {
                 from,
                 to,
+                section,
                 thickness,
             } => {
                 spec.from = Some(from);
                 spec.to = Some(to);
-                spec.thickness = Some(thickness);
+                // Left out when round, as before there was a choice.
+                spec.section = Some(section).filter(|section| *section != Section::Round);
+                spec.thickness = Some(Thickness(thickness));
             }
             Geometry::Voxels { cells } => spec.cells = Some(cells),
         }
@@ -340,9 +379,12 @@ impl ShapePatch {
             flat: None,
             from: None,
             to: None,
+            section: None,
             thickness: None,
             mirror: None,
+            repeat: None,
             cells: None,
+            grow: None,
             move_by: None,
         }
     }
@@ -373,17 +415,23 @@ impl ShapePatch {
         set(&mut spec.flat, &self.flat);
         set(&mut spec.from, &self.from);
         set(&mut spec.to, &self.to);
+        set(&mut spec.section, &self.section);
         set(&mut spec.thickness, &self.thickness);
         set(&mut spec.cells, &self.cells);
         spec.mirror = self.mirror.unwrap_or(spec.mirror);
+        spec.repeat = self.repeat.unwrap_or(spec.repeat);
 
         let mut changed = Shape::try_from(spec)?;
-        if let Some(offset) = self.move_by {
-            changed.geometry.move_by(offset);
-            changed
-                .check()
-                .map_err(|error| error.within(format!("shape {:?}", self.id)))?;
-        }
+        let mut place = || {
+            if let Some(Grow { side, by }) = self.grow {
+                changed.geometry.grow(side, by)?;
+            }
+            if let Some(offset) = self.move_by {
+                changed.geometry.move_by(offset);
+            }
+            changed.check()
+        };
+        place().map_err(|error| error.within(format!("shape {:?}", self.id)))?;
         Ok(changed)
     }
 }

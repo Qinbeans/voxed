@@ -170,6 +170,10 @@ fn mistakes_are_explained_and_change_nothing() {
             "missing: at and size",
         ),
         (
+            json!({"kind": "box", "color": "rust", "at": [0, 0, 0], "size": [1, 1]}),
+            "`size`: invalid length 2",
+        ),
+        (
             json!({"kind": "box", "color": "red", "at": [0, 0, 0], "size": [1, 1, 1]}),
             "blood-red",
         ),
@@ -227,10 +231,12 @@ fn the_tools_are_the_ones_promised() {
             "open_project",
             "paint_voxels",
             "redo",
+            "remove_point",
             "remove_shape",
             "reorder_shape",
             "save_project",
             "set_palette",
+            "set_point",
             "undo",
         ]
     );

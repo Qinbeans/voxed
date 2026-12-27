@@ -164,3 +164,56 @@ fn links_cannot_lead_out_of_the_folder() {
     assert_eq!(fs::read(secret.join("keep.vox")).unwrap(), b"keep");
     assert_eq!(fs::read_dir(&secret).unwrap().count(), 2);
 }
+
+#[test]
+fn points_are_exported_in_the_files_own_cells() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut session = session(folder.path());
+    session.export_vox("a.vox").unwrap();
+    assert!(!folder.path().join("a.points.json").exists());
+
+    // Growing the model downwards moves the crop, and the point with it.
+    let grow = json!([
+        {"op": "paint_voxels", "color": "rust", "cells": [[-4, 0, -2]]},
+        {"op": "set_point", "name": "grip", "position": [0.5, 0, 1]}
+    ]);
+    session.apply(&operations(grow)).unwrap();
+    session.export_vox("a.vox").unwrap();
+    let read = || -> serde_json::Value {
+        serde_json::from_slice(&fs::read(folder.path().join("a.points.json")).unwrap()).unwrap()
+    };
+    assert_eq!(
+        read(),
+        json!({"model": "a.vox", "size": [5, 1, 3], "points": {"grip": [4.5, 0, 3]}})
+    );
+    let remove = json!([{"op": "remove_point", "name": "grip"}]);
+    session.apply(&operations(remove)).unwrap();
+    session.export_vox("a.vox").unwrap();
+    assert_eq!(read()["points"], json!({}));
+}
+
+#[test]
+fn an_untitled_project_gets_its_file_when_saved() {
+    let folder = tempfile::tempdir().unwrap();
+    let chosen = tempfile::tempdir().unwrap();
+    let mut session = Session::new(folder.path()).unwrap();
+    session.create_untitled(false).unwrap();
+    assert!(session.describe().unwrap().file.is_none());
+    assert_eq!(session.save(None, false).unwrap_err().kind, Kind::Conflict);
+    let add = json!([{ "op": "add_shape", "kind": "box", "color": "steel", "at": [0, 0, 0], "size": [1, 1, 1] }]);
+    session.apply(&operations(add)).unwrap();
+    session.save_in(chosen.path(), "b.voxed.json").unwrap();
+    assert_eq!(session.describe().unwrap().name, "b");
+    session.undo(1).unwrap();
+    assert_eq!(session.describe().unwrap().name, "b");
+    assert_eq!(session.folder(), chosen.path().canonicalize().unwrap());
+    session.save(None, false).unwrap();
+    assert!(chosen.path().join("b.voxed.json").exists());
+    // A folder that cannot be used leaves everything as it was.
+    assert!(
+        session
+            .save_in(&folder.path().join("missing"), "c.voxed.json")
+            .is_err()
+    );
+    session.save(None, false).unwrap();
+}

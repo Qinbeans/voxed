@@ -38,6 +38,30 @@ fn colored_text(image: &mut Image, at: [i32; 2], scale: i32, text: &str, color: 
     }
 }
 
+/// A cross with a name, over everything: points are often inside the model.
+pub fn point(image: &mut Image, at: [i32; 2], scale: i32, name: &str) {
+    const MARK: [u8; 3] = [255, 80, 220];
+    let arm = 5 * scale;
+    for (thick, color) in [(scale + 1, SHADOW), (scale, MARK)] {
+        for along in -arm..=arm {
+            for across in 0..thick {
+                let across = across - thick / 2;
+                image.set(at[0] + along, at[1] + across, color);
+                image.set(at[0] + across, at[1] + along, color);
+            }
+        }
+    }
+    // On the left where there is no room on the right.
+    let width = name.chars().count() as i32 * GLYPH * scale;
+    let gap = arm + 2 * scale;
+    let left = match at[0] + gap + width {
+        end if end > image.width as i32 && at[0] - gap >= width => at[0] - gap - width,
+        _ => at[0] + gap,
+    };
+    let beside = [left, at[1] - GLYPH * scale / 2];
+    colored_text(image, beside, scale, name, MARK);
+}
+
 /// Which way x, y and z grow, as arrows in the bottom left corner. An axis pointing at the
 /// viewer has no direction to show and is left out.
 pub fn axes(image: &mut Image, camera: &Camera, scale: i32) {

@@ -17,6 +17,8 @@ png = "0.18.1"
 schemars = "1.2.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+# Says which field of a tool call or project file was wrong.
+serde_path_to_error = "0.1.20"
 
 [dev-dependencies]
 # Used by the copy of the game's own `.vox` reader in tests/game_reader.

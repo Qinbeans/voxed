@@ -2,10 +2,7 @@
 
 use super::{Camera, Image};
 use crate::document::Palette;
-use crate::mesh::{FACES, Mesh, Quad};
-
-/// Brightness by how open a corner is, from tucked away to free.
-const OPENNESS: [f32; 4] = [0.55, 0.72, 0.86, 1.0];
+use crate::mesh::{FACES, Mesh, OPENNESS};
 
 /// Voxel edges are drawn once a voxel is this many pixels wide; below that they are a blur.
 const SMALLEST_GRID: f64 = 5.0;
@@ -21,6 +18,19 @@ pub struct Frame<'a> {
     /// Pixels to a voxel.
     pub scale: f64,
     pub grid: bool,
+}
+
+impl Frame<'_> {
+    /// Where a point lands in a square picture, in pixels right and down.
+    pub fn place(&self, point: [f64; 3], side: u32) -> [f64; 2] {
+        let [x, y, _] = self.camera.project(point);
+        let [center_x, center_y, _] = self.camera.project(self.center);
+        let middle = f64::from(side) / 2.0;
+        [
+            middle + (x - center_x) * self.scale,
+            middle - (y - center_y) * self.scale,
+        ]
+    }
 }
 
 struct Corner {
@@ -63,20 +73,10 @@ pub fn draw(image: &mut Image, mesh: &Mesh, palette: &Palette, frame: &Frame) {
                 (frame.grid && pixels >= SMALLEST_GRID).then_some(pixels)
             }),
         };
-        for triangle in split(quad) {
+        for triangle in quad.triangles() {
             let corners = triangle.map(|i| &corners[i]);
             fill(image, &mut nearness, corners, &paint);
         }
-    }
-}
-
-/// Cut a rectangle along the diagonal that bends its shading the least.
-fn split(quad: &Quad) -> [[usize; 3]; 2] {
-    let [a, b, c, d] = quad.light;
-    if a + c >= b + d {
-        [[0, 1, 2], [0, 2, 3]]
-    } else {
-        [[1, 2, 3], [1, 3, 0]]
     }
 }
 

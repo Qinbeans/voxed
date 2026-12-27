@@ -154,3 +154,151 @@ fn reordering_by_neighbour() {
         assert!(editor.apply(&operations(json!([bad]))).is_err());
     }
 }
+
+#[test]
+fn points_are_set_moved_removed_and_undone() {
+    let mut editor = everything();
+    let set = |name: &str, at: [f64; 3]| json!([{"op": "set_point", "name": name, "position": at}]);
+    editor
+        .apply(&operations(set("grip", [1.5, 2.0, -3.0])))
+        .unwrap();
+    editor
+        .apply(&operations(set("grip", [1.0, 2.0, 3.0])))
+        .unwrap();
+    assert_eq!(editor.project().points.len(), 1);
+    assert!(
+        editor
+            .apply(&operations(set("grip", [0.25, 0.0, 0.0])))
+            .is_err()
+    );
+    assert!(
+        editor
+            .apply(&operations(set("grip", [1e9, 0.0, 0.0])))
+            .is_err()
+    );
+    editor.undo(1).unwrap();
+    assert_eq!(editor.project().points[0].position, [1.5, 2.0, -3.0]);
+    let missing = operations(json!([{"op": "remove_point", "name": "muzzle"}]));
+    assert!(editor.apply(&missing).unwrap_err().message.contains("grip"));
+    editor
+        .apply(&operations(json!([{"op": "remove_point", "name": "grip"}])))
+        .unwrap();
+    assert!(editor.project().points.is_empty());
+}
+
+#[test]
+fn wrong_values_name_their_field() {
+    use voxed_core::operations::Operation;
+    let error = |value| Operation::read_all(vec![value]).unwrap_err().message;
+    for (value, expected) in [
+        (
+            json!({"op": "add_shape", "kind": "box", "at": [0, 0, 0], "size": [1, 1]}),
+            "`size`: invalid length 2",
+        ),
+        (
+            json!({"op": "add_shape", "kind": "voxels", "cells": [[0, 0, 0], [1, 2]]}),
+            "`cells[1]`",
+        ),
+        (
+            json!({"op": "edit_shape", "id": "a", "mirror": {"x": "left"}}),
+            "`mirror.x`",
+        ),
+        (
+            json!({"op": "edit_shape", "id": "a", "at": [0, 0.5, 0]}),
+            "`at[1]`",
+        ),
+        (
+            json!({"op": "add_shape", "kind": "line", "thickness": "fat"}),
+            "`thickness`",
+        ),
+        (
+            json!({"op": "set_palette", "colors": [{"name": "a", "color": "red"}]}),
+            "`colors[0].color`",
+        ),
+        (json!({"op": "explode"}), "add_shape"),
+        (json!(7), "add_shape"),
+    ] {
+        let message = error(value);
+        assert!(message.contains(expected), "{message}");
+        assert!(message.contains("operation 1 of 1"), "{message}");
+    }
+}
+
+#[test]
+fn growing_moves_one_side_only() {
+    let mut editor = model(
+        json!([{"op": "add_shape", "id": "a", "kind": "box", "color": "rust",
+        "at": [0, 0, 0], "size": [4, 4, 4]}]),
+    );
+    for (side, by, min, max) in [
+        ("+y", 2, [0, 0, 0], [4, 6, 4]),
+        ("-x", 3, [-3, 0, 0], [4, 6, 4]),
+        ("-x", -5, [2, 0, 0], [4, 6, 4]),
+    ] {
+        let grow = json!([{"op": "edit_shape", "id": "a", "grow": {"side": side, "by": by}}]);
+        editor.apply(&operations(grow)).unwrap();
+        let bounds = editor.project().shape("a").unwrap().bounds();
+        assert_eq!((bounds.min, bounds.max), (min, max));
+    }
+    let vanish = json!([{"op": "edit_shape", "id": "a", "grow": {"side": "+z", "by": -4}}]);
+    assert!(editor.apply(&operations(vanish)).is_err());
+    let mut line = model(
+        json!([{"op": "add_shape", "id": "a", "kind": "line", "color": "rust",
+        "from": [0, 0, 0], "to": [4, 4, 4]}]),
+    );
+    let grow = json!([{"op": "edit_shape", "id": "a", "grow": {"side": "+z", "by": 1}}]);
+    assert!(
+        line.apply(&operations(grow))
+            .unwrap_err()
+            .message
+            .contains("thickness")
+    );
+}
+
+#[test]
+fn a_drag_is_one_step_and_can_be_called_off() {
+    let mut editor = everything();
+    let before = editor.project().clone();
+    let steps = editor.undo_steps();
+    let drag =
+        |by: i32| operations(json!([{"op": "edit_shape", "id": "ball", "move_by": [by, 0, 0]}]));
+    for by in 1..5 {
+        editor.try_out(&drag(by)).unwrap();
+        assert_eq!(editor.undo_steps(), steps);
+    }
+    let moved = editor.project().shape("ball").unwrap().bounds();
+    assert_eq!(
+        moved.min[0],
+        before.shape("ball").unwrap().bounds().min[0] + 4,
+        "not 1+2+3+4"
+    );
+    editor.finish_trial(false);
+    assert_eq!(*editor.project(), before);
+
+    editor.try_out(&drag(3)).unwrap();
+    assert!(editor.try_out(&drag(100_000)).is_err());
+    editor.finish_trial(true);
+    assert_eq!(editor.undo_steps(), steps + 1);
+    editor.undo(1).unwrap();
+    assert_eq!(*editor.project(), before);
+
+    // Back where it began, there is nothing to remember. An agent's edit ends a drag.
+    editor.try_out(&drag(0)).unwrap();
+    editor.finish_trial(true);
+    assert_eq!(editor.undo_steps(), steps);
+    editor.try_out(&drag(1)).unwrap();
+    editor.apply(&drag(1)).unwrap();
+    assert_eq!(editor.undo_steps(), steps + 2);
+}
+
+#[test]
+fn picking_finds_the_shape_one_sees() {
+    use voxed_core::voxels::shape_at;
+    let editor = everything();
+    let picked = |cell| shape_at(editor.project(), cell).map(|shape| shape.id.as_str());
+    assert_eq!(picked([0, 3, 5]), Some("base"));
+    assert_eq!(picked([0, 3, 6]), Some("stripe"));
+    assert_eq!(picked([-3, 2, 5]), Some("voxels-1"));
+    assert_eq!(picked([4, 7, 5]), None, "cut away");
+    assert_eq!(picked([500, 0, 0]), None);
+}

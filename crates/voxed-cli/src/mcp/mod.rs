@@ -3,6 +3,7 @@
 //! stdout carries the protocol, so nothing else may be printed there. Every path an agent
 //! gives is kept inside one folder by `voxed_core::files::Workspace`.
 
+mod parameters;
 mod server;
 mod tools;
 

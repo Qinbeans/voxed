@@ -1,6 +1,6 @@
 //! What each kind of shape is, before it becomes cells.
 
-use super::{Axis, Cell, Direction, fill};
+use super::{Axis, Cell, Direction, Section, fill};
 use crate::config::limits::{MAX_COORDINATE, MAX_EXTENT, MAX_THICKNESS};
 use crate::error::{Error, Result};
 use crate::voxels::Bounds;
@@ -38,7 +38,9 @@ pub enum Geometry {
     Line {
         from: Cell,
         to: Cell,
-        thickness: i32,
+        section: Section,
+        /// Width and height; equal for a round line.
+        thickness: [i32; 2],
     },
     Voxels {
         cells: Vec<Cell>,
@@ -61,8 +63,15 @@ impl Geometry {
             Self::Line {
                 from,
                 to,
-                thickness,
+                section: Section::Round,
+                thickness: [thickness, _],
             } => fill::line(*from, *to, *thickness, place),
+            Self::Line {
+                from,
+                to,
+                section: Section::Box,
+                thickness,
+            } => fill::beam(*from, *to, *thickness, place),
             Self::Voxels { cells } => cells.iter().copied().for_each(place),
         }
     }
@@ -77,12 +86,17 @@ impl Geometry {
             Self::Line {
                 from,
                 to,
+                section,
                 thickness,
             } => {
-                let low = fill::brush_start(*thickness);
+                let sides = match section {
+                    Section::Round => [thickness[0]; 3],
+                    Section::Box => fill::beam_sides(*from, *to, *thickness),
+                };
+                let low = sides.map(fill::brush_start);
                 Bounds {
-                    min: std::array::from_fn(|i| from[i].min(to[i]) + low),
-                    max: std::array::from_fn(|i| from[i].max(to[i]) + low + thickness),
+                    min: std::array::from_fn(|i| from[i].min(to[i]) + low[i]),
+                    max: std::array::from_fn(|i| from[i].max(to[i]) + low[i] + sides[i]),
                 }
             }
             Self::Voxels { cells } => cells
@@ -99,8 +113,16 @@ impl Geometry {
             Self::Line {
                 from,
                 to,
-                thickness,
-            } => (fill::line_steps(*from, *to) as u64 + 1) * (*thickness as u64).pow(3),
+                section,
+                thickness: [width, height],
+            } => {
+                let slice = *width as u64 * *height as u64;
+                let brush = match section {
+                    Section::Round => slice * *width as u64,
+                    Section::Box => slice,
+                };
+                (fill::line_steps(*from, *to) as u64 + 1) * brush
+            }
             Self::Voxels { cells } => cells.len() as u64,
             _ => self.bounds().volume(),
         }
@@ -111,6 +133,29 @@ impl Geometry {
             Self::Voxels { cells } => cells.len(),
             _ => 0,
         }
+    }
+
+    /// Make a shape that has a size longer on one side, or shorter with a negative `by`. The
+    /// opposite side stays where it is.
+    pub fn grow(&mut self, side: Direction, by: i32) -> Result<()> {
+        let block = match self {
+            Self::Box(block) | Self::Sphere(block) => block,
+            Self::Cylinder { block, .. } | Self::Cone { block, .. } | Self::Wedge { block, .. } => {
+                block
+            }
+            Self::Line { .. } | Self::Voxels { .. } => {
+                return Err(Error::invalid(
+                    "grow is only for shapes with a size: change from, to and thickness of a \
+                     line, and cells of voxels",
+                ));
+            }
+        };
+        let axis = side.axis();
+        block.size[axis] = block.size[axis].saturating_add(by);
+        if !side.is_positive() {
+            block.at[axis] = block.at[axis].saturating_sub(by);
+        }
+        Ok(())
     }
 
     pub fn move_by(&mut self, offset: Cell) {
@@ -153,16 +198,12 @@ impl Geometry {
             Self::Line {
                 from,
                 to,
+                section,
                 thickness,
             } => {
                 check_cell("from", *from)?;
                 check_cell("to", *to)?;
-                if !(1..=MAX_THICKNESS).contains(thickness) {
-                    return Err(Error::invalid(format!(
-                        "thickness {thickness} is not allowed: use 1 to {MAX_THICKNESS}"
-                    )));
-                }
-                Ok(())
+                check_thickness(*section, *thickness)
             }
             Self::Voxels { cells } => {
                 if cells.is_empty() {
@@ -195,6 +236,23 @@ impl Block {
             self.size
         )))
     }
+}
+
+fn check_thickness(section: Section, [width, height]: [i32; 2]) -> Result<()> {
+    let (most, allowed) = match section {
+        Section::Round => (MAX_THICKNESS, "one number for section \"round\""),
+        Section::Box => (
+            MAX_EXTENT,
+            "one number or [width, height] for section \"box\"",
+        ),
+    };
+    let fits = |side| (1..=most).contains(&side);
+    if fits(width) && fits(height) && (width == height || section == Section::Box) {
+        return Ok(());
+    }
+    Err(Error::invalid(format!(
+        "thickness [{width}, {height}] is not allowed: use {allowed}, 1 to {most}"
+    )))
 }
 
 fn check_cell(what: &str, cell: Cell) -> Result<()> {

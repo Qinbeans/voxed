@@ -4,9 +4,8 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::document::PaletteColor;
+use crate::document::{PaletteColor, Point};
 use crate::editor::Editor;
-use crate::mesh::mesh;
 use crate::shapes::ShapeSpec;
 use crate::voxels::Bounds;
 
@@ -26,7 +25,7 @@ pub struct ModelSummary {
 #[derive(Clone, Debug, Serialize)]
 pub struct ShapeEffect {
     pub id: String,
-    /// Mirrored copies included.
+    /// Repeats and mirrored copies included.
     pub bounds: Bounds,
     /// Cells it changed when its turn came.
     pub changed_voxels: usize,
@@ -60,13 +59,15 @@ pub struct ColorSummary {
 #[derive(Clone, Debug, Serialize)]
 pub struct ProjectSummary {
     pub name: String,
-    pub file: PathBuf,
+    /// `None` until it is first saved, in the window.
+    pub file: Option<PathBuf>,
     pub unsaved_changes: bool,
     pub model: ModelSummary,
     /// `None` when the model is too broken up to mesh.
     pub triangles: Option<usize>,
     pub undo_steps: usize,
     pub redo_steps: usize,
+    pub points: Vec<Point>,
     pub palette: Vec<ColorSummary>,
 }
 
@@ -120,7 +121,7 @@ pub fn shapes(editor: &Editor) -> Vec<ShapeSummary> {
         .collect()
 }
 
-pub fn project(editor: &Editor, file: PathBuf) -> ProjectSummary {
+pub fn project(editor: &Editor, file: Option<PathBuf>) -> ProjectSummary {
     let project = editor.project();
     let grid = &editor.built().grid;
     let mut used = [0; 256];
@@ -132,9 +133,10 @@ pub fn project(editor: &Editor, file: PathBuf) -> ProjectSummary {
         file,
         unsaved_changes: editor.is_unsaved(),
         model: model(editor),
-        triangles: mesh(grid).ok().map(|mesh| mesh.triangle_count()),
+        triangles: editor.mesh().ok().map(|mesh| mesh.triangle_count()),
         undo_steps: editor.undo_steps(),
         redo_steps: editor.redo_steps(),
+        points: project.points.clone(),
         palette: colors
             .map(|(position, color)| ColorSummary {
                 color: color.clone(),

@@ -16,7 +16,10 @@ pub const MAX_PAINTED_CELLS: usize = 100_000;
 /// Cells looked at to build a model once. A full 255-cube is 16.6 million of them.
 pub const MAX_WORK: u64 = 100_000_000;
 
-/// Thickest line.
+/// Points in one project.
+pub const MAX_POINTS: usize = 256;
+
+/// Thickest round line. A box one may be as thick as any shape.
 pub const MAX_THICKNESS: i32 = 32;
 
 /// Colours: palette index 0 means empty, and the game's loader reads 255 more.

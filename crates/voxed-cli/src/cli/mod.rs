@@ -67,6 +67,9 @@ pub struct PictureArgs {
     /// Draw the edges between voxels
     #[arg(long)]
     grid: bool,
+    /// Mark the project's named points
+    #[arg(long)]
+    points: bool,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -101,6 +104,7 @@ impl From<PictureArgs> for PictureRequest {
             look_at: None,
             size: args.size,
             grid: args.grid,
+            points: args.points,
         }
     }
 }
