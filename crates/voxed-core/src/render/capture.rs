@@ -6,7 +6,7 @@ use super::labels::{self, GLYPH};
 use super::raster::{Frame, draw};
 use super::{Camera, Image, View};
 use crate::config::limits::{IMAGE_SIZE, ZOOM};
-use crate::document::Palette;
+use crate::document::{Palette, Point};
 use crate::error::{Error, Result};
 use crate::mesh::mesh;
 use crate::voxels::{Bounds, VoxelGrid};
@@ -44,6 +44,8 @@ pub struct PictureOptions {
     pub size: u32,
     /// Draw the edges between voxels, where there is room.
     pub grid: bool,
+    /// Mark the project's named points.
+    pub points: bool,
 }
 
 impl Default for PictureOptions {
@@ -54,6 +56,7 @@ impl Default for PictureOptions {
             look_at: None,
             size: 1024,
             grid: false,
+            points: false,
         }
     }
 }
@@ -71,8 +74,14 @@ pub struct Panel {
     pub pixels_per_voxel: f64,
 }
 
-pub fn picture(grid: &VoxelGrid, palette: &Palette, options: &PictureOptions) -> Result<Picture> {
+pub fn picture(
+    grid: &VoxelGrid,
+    palette: &Palette,
+    points: &[Point],
+    options: &PictureOptions,
+) -> Result<Picture> {
     check(options)?;
+    let points = if options.points { points } else { &[] };
     let Some(bounds) = grid.filled_bounds() else {
         return Err(Error::conflict(
             "the model has no voxels, so there is nothing to see: add a shape first",
@@ -87,11 +96,14 @@ pub fn picture(grid: &VoxelGrid, palette: &Palette, options: &PictureOptions) ->
             Camera::new(yaw, pitch),
         )],
     };
+    let seen = points.iter().fold(bounds, |seen, point| {
+        seen.union(Bounds::of_cell(point.position.map(|n| n.floor() as i32)))
+    });
     let across = if views.len() > 1 { 2 } else { 1 };
     let side = options.size / across;
     let fit = views
         .iter()
-        .map(|(_, _, camera)| fitting_scale(camera, &bounds, f64::from(side)))
+        .map(|(_, _, camera)| fitting_scale(camera, &seen, f64::from(side)))
         .fold(f64::INFINITY, f64::min);
     let scale = fit * options.zoom;
 
@@ -104,12 +116,17 @@ pub fn picture(grid: &VoxelGrid, palette: &Palette, options: &PictureOptions) ->
         let mut panel = Image::new(large, large, BACKGROUND);
         let frame = Frame {
             camera: &camera,
-            center: options.look_at.unwrap_or(bounds.middle()),
+            center: options.look_at.unwrap_or(seen.middle()),
             scale: scale * f64::from(SMOOTHING),
             grid: options.grid,
         };
         draw(&mut panel, &mesh, palette, &frame);
         let mut panel = panel.shrunk(SMOOTHING);
+        for point in points {
+            let [x, y] = frame.place(point.position, large);
+            let at = [x, y].map(|n| (n / f64::from(SMOOTHING)) as i32);
+            labels::point(&mut panel, at, text_scale, &point.name);
+        }
         labels::axes(&mut panel, &camera, text_scale);
         let margin = GLYPH * text_scale / 2;
         labels::text(&mut panel, margin, margin, text_scale, &title);

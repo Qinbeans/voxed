@@ -5,6 +5,7 @@ mod colors;
 mod export;
 mod history;
 mod pictures;
+mod points;
 mod project;
 mod shapes;
 mod voxels;

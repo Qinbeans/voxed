@@ -13,6 +13,7 @@ pub mod editor;
 pub mod error;
 pub mod export;
 pub mod files;
+pub mod input;
 pub mod mesh;
 pub mod operations;
 pub mod render;

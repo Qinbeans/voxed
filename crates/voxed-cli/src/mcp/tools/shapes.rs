@@ -1,6 +1,5 @@
 //! Shapes, and batches of any edits.
 
-use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
 use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
@@ -8,8 +7,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use voxed_core::operations::{Operation, RemoveShape, ReorderShape};
 use voxed_core::shapes::{ShapePatch, ShapeSpec};
-use voxed_core::{Error, Result};
 
+use crate::mcp::parameters::Parameters;
 use crate::mcp::server::{VoxedMcp, failure};
 
 #[derive(Deserialize, JsonSchema)]
@@ -21,27 +20,10 @@ struct Batch {
     operations: Vec<Value>,
 }
 
-impl Batch {
-    /// Read one by one, so that an error can say which one it is about.
-    fn read(self) -> Result<Vec<Operation>> {
-        let count = self.operations.len();
-        let numbered = self.operations.into_iter().enumerate();
-        let read = numbered.map(|(index, value)| {
-            serde_json::from_value(value).map_err(|error| {
-                Error::invalid(format!(
-                    "operation {} of {count}, so none were applied: {error}",
-                    index + 1
-                ))
-            })
-        });
-        read.collect()
-    }
-}
-
 #[tool_router(router = shape_tools, vis = "pub(in crate::mcp)")]
 impl VoxedMcp {
     #[tool(
-        description = "Add a shape at the end of the list, so on top of the others. mode: add, cut or recolor. Which fields apply depends on kind: box, sphere: at, size. cylinder: at, size, axis. cone: at, size, direction. wedge: at, size, direction, flat. line: from, to, thickness. voxels: cells. Returns how many voxels it changed and the model's new size."
+        description = "Add a shape at the end of the list, so on top of the others. mode: add, cut or recolor. Which fields apply depends on kind: box, sphere: at, size. cylinder: at, size, axis. cone: at, size, direction. wedge: at, size, direction, flat. line: from, to, section, thickness (section box makes a slanted bar with flat sides). voxels: cells. Any shape may have mirror and repeat. Returns how many voxels it changed and the model's new size."
     )]
     fn add_shape(&self, Parameters(spec): Parameters<ShapeSpec>) -> CallToolResult {
         self.operate(&[Operation::AddShape(spec)])
@@ -75,10 +57,10 @@ impl VoxedMcp {
     }
 
     #[tool(
-        description = "Make many changes in one call, together or not at all, and as one undo step. Each operation is {\"op\": NAME, ...arguments}, where NAME is add_shape, edit_shape, remove_shape, reorder_shape, paint_voxels, erase_voxels, set_palette or edit_color."
+        description = "Make many changes in one call, together or not at all, and as one undo step. Each operation is {\"op\": NAME, ...arguments}, where NAME is add_shape, edit_shape, remove_shape, reorder_shape, paint_voxels, erase_voxels, set_palette, edit_color, set_point or remove_point."
     )]
     fn batch(&self, Parameters(batch): Parameters<Batch>) -> CallToolResult {
-        match batch.read() {
+        match Operation::read_all(batch.operations) {
             Ok(operations) => self.operate(&operations),
             Err(error) => failure(&error),
         }

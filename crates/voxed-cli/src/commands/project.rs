@@ -19,9 +19,8 @@ pub fn capture(project: &Path, output: &Path, request: &PictureRequest) -> Resul
 }
 
 pub fn export(project: &Path, output: &Path) -> Result<()> {
-    let vox = open(project)?.to_vox()?;
     let (folder, name) = split(output)?;
-    print(&Session::new(folder)?.write_vox(name, vox)?)
+    print(&open(project)?.export_vox_to(folder, name)?)
 }
 
 fn open(project: &Path) -> Result<Session> {

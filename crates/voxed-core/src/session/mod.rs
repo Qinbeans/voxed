@@ -9,15 +9,16 @@ use serde::Serialize;
 pub use summary::{ColorSummary, ModelSummary, ProjectSummary, ShapeEffect, ShapeSummary};
 
 use crate::config::limits::MAX_PROJECT_BYTES;
-use crate::document::Project;
+use crate::document::{Point, Project};
 use crate::editor::Editor;
 use crate::error::{Error, Result};
-use crate::export::{VoxFile, to_vox};
+use crate::export::{VoxFile, in_file, to_points_file, to_vox};
 use crate::files::{PROJECT_EXTENSION, Workspace, from_text, to_text};
 use crate::operations::Operation;
 use crate::render::{Picture, PictureOptions, picture};
 
 const VOX_EXTENSION: &str = ".vox";
+const POINTS_EXTENSION: &str = ".points.json";
 const PICTURE_EXTENSION: &str = ".png";
 
 pub struct Session {
@@ -62,6 +63,11 @@ pub struct Exported {
     pub written: Written,
     #[serde(flatten)]
     pub vox: VoxFile,
+    /// Written beside the model when the project has points.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub points_file: Option<PathBuf>,
+    /// In the exported file's cells.
+    pub points: Vec<Point>,
 }
 
 impl Session {
@@ -188,25 +194,54 @@ impl Session {
 
     pub fn capture(&self, options: &PictureOptions) -> Result<Picture> {
         let editor = &self.current()?.editor;
-        picture(&editor.built().grid, &editor.project().palette, options)
+        let project = editor.project();
+        picture(
+            &editor.built().grid,
+            &project.palette,
+            &project.points,
+            options,
+        )
     }
 
     pub fn write_picture(&self, file: &str, png: &[u8]) -> Result<Written> {
         self.write(file, PICTURE_EXTENSION, png)
     }
 
-    pub fn to_vox(&self) -> Result<VoxFile> {
-        let editor = &self.current()?.editor;
-        to_vox(&editor.built().grid, &editor.project().palette)
-    }
-
     pub fn export_vox(&self, file: &str) -> Result<Exported> {
-        self.write_vox(file, self.to_vox()?)
+        self.export_vox_into(&self.workspace, file)
     }
 
-    pub fn write_vox(&self, file: &str, vox: VoxFile) -> Result<Exported> {
-        let written = self.write(file, VOX_EXTENSION, &vox.bytes)?;
-        Ok(Exported { written, vox })
+    /// Export into another folder, for a person who chose one.
+    pub fn export_vox_to(&self, folder: &Path, file: &str) -> Result<Exported> {
+        self.export_vox_into(&Workspace::open(folder)?, file)
+    }
+
+    fn export_vox_into(&self, workspace: &Workspace, file: &str) -> Result<Exported> {
+        let editor = &self.current()?.editor;
+        let project = editor.project();
+        let vox = to_vox(&editor.built().grid, &project.palette)?;
+        let path = workspace.resolve(file, VOX_EXTENSION)?;
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let stem = name.trim_end_matches(VOX_EXTENSION);
+        let beside = path.with_file_name(format!("{stem}{POINTS_EXTENSION}"));
+
+        let points = in_file(&project.points, &vox);
+        let replaced = workspace.write(&path, &vox.bytes)?;
+        // Points left over from an earlier export would be wrong, so those are replaced too.
+        let wanted = !points.is_empty() || workspace.exists(&beside);
+        if wanted {
+            let text = to_points_file(&points, &vox, &name);
+            workspace.write(&beside, text.as_bytes())?;
+        }
+        Ok(Exported {
+            written: Written {
+                file: workspace.absolute(&path),
+                replaced,
+            },
+            vox,
+            points_file: wanted.then(|| workspace.absolute(&beside)),
+            points,
+        })
     }
 
     fn write(&self, file: &str, extension: &str, bytes: &[u8]) -> Result<Written> {

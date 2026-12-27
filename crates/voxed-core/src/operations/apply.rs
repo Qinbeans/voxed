@@ -1,6 +1,6 @@
 //! Carry out one operation on a project.
 
-use super::{Operation, colors, painting, shapes};
+use super::{Operation, colors, painting, points, shapes};
 use crate::document::Project;
 use crate::error::Result;
 
@@ -16,5 +16,7 @@ pub fn apply(project: &mut Project, operation: &Operation) -> Result<Option<Stri
         Operation::EraseVoxels(erase) => painting::erase(project, erase).map(Some),
         Operation::SetPalette(set) => colors::set(project, set).map(|()| None),
         Operation::EditColor(edit) => colors::edit(project, edit).map(|()| None),
+        Operation::SetPoint(point) => points::set(project, point).map(|()| None),
+        Operation::RemovePoint(remove) => points::remove(project, remove).map(|()| None),
     }
 }

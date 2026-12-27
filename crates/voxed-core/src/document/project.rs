@@ -4,8 +4,8 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Palette, Part, check_name};
-use crate::config::limits::{MAX_PAINTED_CELLS, MAX_SHAPES, MAX_WORK};
+use super::{Palette, Part, Point, check_name};
+use crate::config::limits::{MAX_PAINTED_CELLS, MAX_POINTS, MAX_SHAPES, MAX_WORK};
 use crate::error::{Error, Result, list};
 use crate::shapes::Shape;
 
@@ -15,6 +15,8 @@ pub struct Project {
     pub name: String,
     pub palette: Palette,
     pub parts: Vec<Part>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<Point>,
 }
 
 impl Project {
@@ -23,6 +25,7 @@ impl Project {
             name: name.to_owned(),
             palette: Palette::starter(),
             parts: vec![Part::default()],
+            points: Vec::new(),
         };
         project.check()?;
         Ok(project)
@@ -57,6 +60,26 @@ impl Project {
         Error::not_found(format!("no shape called {id:?}; there are: {}", list(ids)))
     }
 
+    fn check_points(&self) -> Result<()> {
+        if self.points.len() > MAX_POINTS {
+            return Err(Error::too_large(format!(
+                "a project holds at most {MAX_POINTS} points, not {}",
+                self.points.len()
+            )));
+        }
+        let mut names = HashSet::new();
+        for point in &self.points {
+            point.check()?;
+            if !names.insert(point.name.as_str()) {
+                return Err(Error::conflict(format!(
+                    "two points are called {:?}; every name must be different",
+                    point.name
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// Everything that must hold however the project came about: an edit, or a file
     /// somebody changed by hand.
     pub fn check(&self) -> Result<()> {
@@ -69,6 +92,7 @@ impl Project {
             )));
         }
         check_name("part", &self.parts[0].name)?;
+        self.check_points()?;
 
         let count = self.shapes().count();
         if count > MAX_SHAPES {
@@ -102,8 +126,8 @@ impl Project {
         }
         if work > MAX_WORK {
             return Err(Error::too_large(format!(
-                "the shapes cover {work} cells between them, overlaps and mirrored copies \
-                 included; the most allowed is {MAX_WORK}. Make the largest shapes smaller"
+                "the shapes cover {work} cells between them, overlaps, repeats and mirrored \
+                 copies included; the most allowed is {MAX_WORK}. Make the largest shapes smaller"
             )));
         }
         Ok(())

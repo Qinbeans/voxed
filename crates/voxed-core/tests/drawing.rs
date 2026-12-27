@@ -45,9 +45,14 @@ fn a_plain_box_is_six_rectangles() {
 fn draw(editor: &Editor, request: &PictureRequest) -> Image {
     let options = request.options().unwrap();
     let grid = &editor.built().grid;
-    picture(grid, &editor.project().palette, &options)
-        .unwrap()
-        .image
+    picture(
+        grid,
+        &editor.project().palette,
+        &editor.project().points,
+        &options,
+    )
+    .unwrap()
+    .image
 }
 
 #[test]
@@ -179,9 +184,14 @@ fn picture_settings_are_checked() {
     let editor = everything();
     let refuse = |request: PictureRequest| {
         let grid = &editor.built().grid;
-        let drawn = request
-            .options()
-            .and_then(|options| picture(grid, &editor.project().palette, &options));
+        let drawn = request.options().and_then(|options| {
+            picture(
+                grid,
+                &editor.project().palette,
+                &editor.project().points,
+                &options,
+            )
+        });
         assert!(drawn.is_err());
     };
     let request = PictureRequest::default;

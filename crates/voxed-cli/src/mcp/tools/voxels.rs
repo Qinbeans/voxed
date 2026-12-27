@@ -1,10 +1,10 @@
 //! Single voxels.
 
-use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
 use rmcp::{tool, tool_router};
 use voxed_core::operations::{EraseVoxels, Operation, PaintVoxels};
 
+use crate::mcp::parameters::Parameters;
 use crate::mcp::server::VoxedMcp;
 
 #[tool_router(router = voxel_tools, vis = "pub(in crate::mcp)")]

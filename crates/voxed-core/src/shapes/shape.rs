@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{Cell, Geometry, Mirror, ShapeSpec};
+use super::{Cell, Geometry, Mirror, Repeat, ShapeSpec};
 use crate::error::{Error, Result};
 use crate::voxels::Bounds;
 
@@ -31,20 +31,27 @@ pub struct Shape {
     /// A palette colour's name; `None` exactly when the shape cuts.
     pub color: Option<String>,
     pub mirror: Mirror,
+    pub repeat: Repeat,
     pub geometry: Geometry,
 }
 
 impl Shape {
-    /// Call `place` for every cell, mirrored copies included.
+    /// Call `place` for every cell, repeats and mirrored copies included.
     pub fn fill(&self, place: &mut dyn FnMut(Cell)) {
-        for copy in self.mirror.copies() {
-            self.geometry.fill(&mut |cell| place(copy.apply(cell)));
+        let copies = self.mirror.copies();
+        for [x, y, z] in self.repeat.offsets() {
+            for copy in &copies {
+                self.geometry
+                    .fill(&mut |cell| place(copy.apply([cell[0] + x, cell[1] + y, cell[2] + z])));
+            }
         }
     }
 
-    /// The box around the shape and its mirrored copies.
+    /// The box around the shape, its repeats and their mirrored copies.
     pub fn bounds(&self) -> Bounds {
-        let bounds = self.geometry.bounds();
+        let first = self.geometry.bounds();
+        let row = self.repeat.offsets().last().map(|last| first.moved(last));
+        let bounds = row.map_or(first, |last| first.union(last));
         let copies = self.mirror.copies().into_iter();
         copies
             .map(|copy| bounds.reflected(&copy))
@@ -53,12 +60,13 @@ impl Shape {
     }
 
     pub fn work(&self) -> u64 {
-        self.geometry.work() * self.mirror.copies().len() as u64
+        self.geometry.work() * self.mirror.copies().len() as u64 * self.repeat.count as u64
     }
 
     pub fn check(&self) -> Result<()> {
         self.geometry.check()?;
         self.mirror.check()?;
+        self.repeat.check()?;
         match (self.mode, &self.color) {
             (Mode::Cut, Some(_)) => Err(Error::invalid(
                 "a shape that cuts has no color: leave color out, or use mode \"add\" or \

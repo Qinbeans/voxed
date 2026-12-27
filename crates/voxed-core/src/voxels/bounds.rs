@@ -34,6 +34,14 @@ impl Bounds {
         }
     }
 
+    pub fn moved(self, by: Cell) -> Self {
+        let shift = |corner: Cell| std::array::from_fn(|i| corner[i] + by[i]);
+        Self {
+            min: shift(self.min),
+            max: shift(self.max),
+        }
+    }
+
     pub fn reflected(&self, copy: &Reflection) -> Self {
         let first = Self::of_cell(copy.apply(self.min));
         first.union(Self::of_cell(copy.apply(self.max.map(|n| n - 1))))

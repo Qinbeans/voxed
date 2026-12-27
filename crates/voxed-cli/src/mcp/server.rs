@@ -17,7 +17,8 @@ z up. Cell n fills n to n+1, so a box at [0,0,0] of size [16,16,12] covers x 0..
 Start with create_project or open_project. Add shapes, giving each an id you will remember; \
 call capture often and look at the picture; correct with edit_shape rather than starting again. \
 Use batch to send many changes at once: they are applied together or not at all, and undone as \
-one step. Colors are palette names: describe_project lists them. Work is only kept by \
+one step. Colors are palette names: describe_project lists them. Name the places the game \
+needs, such as a grip or a muzzle, with set_point. Work is only kept by \
 save_project; export writes the .vox for the game. File paths are relative to the server's \
 folder.";
 
@@ -35,6 +36,7 @@ impl VoxedMcp {
                 + Self::shape_tools()
                 + Self::voxel_tools()
                 + Self::color_tools()
+                + Self::point_tools()
                 + Self::history_tools()
                 + Self::picture_tools()
                 + Self::export_tools(),

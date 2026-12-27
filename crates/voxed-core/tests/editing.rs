@@ -154,3 +154,72 @@ fn reordering_by_neighbour() {
         assert!(editor.apply(&operations(json!([bad]))).is_err());
     }
 }
+
+#[test]
+fn points_are_set_moved_removed_and_undone() {
+    let mut editor = everything();
+    let set = |name: &str, at: [f64; 3]| json!([{"op": "set_point", "name": name, "position": at}]);
+    editor
+        .apply(&operations(set("grip", [1.5, 2.0, -3.0])))
+        .unwrap();
+    editor
+        .apply(&operations(set("grip", [1.0, 2.0, 3.0])))
+        .unwrap();
+    assert_eq!(editor.project().points.len(), 1);
+    assert!(
+        editor
+            .apply(&operations(set("grip", [0.25, 0.0, 0.0])))
+            .is_err()
+    );
+    assert!(
+        editor
+            .apply(&operations(set("grip", [1e9, 0.0, 0.0])))
+            .is_err()
+    );
+    editor.undo(1).unwrap();
+    assert_eq!(editor.project().points[0].position, [1.5, 2.0, -3.0]);
+    let missing = operations(json!([{"op": "remove_point", "name": "muzzle"}]));
+    assert!(editor.apply(&missing).unwrap_err().message.contains("grip"));
+    editor
+        .apply(&operations(json!([{"op": "remove_point", "name": "grip"}])))
+        .unwrap();
+    assert!(editor.project().points.is_empty());
+}
+
+#[test]
+fn wrong_values_name_their_field() {
+    use voxed_core::operations::Operation;
+    let error = |value| Operation::read_all(vec![value]).unwrap_err().message;
+    for (value, expected) in [
+        (
+            json!({"op": "add_shape", "kind": "box", "at": [0, 0, 0], "size": [1, 1]}),
+            "`size`: invalid length 2",
+        ),
+        (
+            json!({"op": "add_shape", "kind": "voxels", "cells": [[0, 0, 0], [1, 2]]}),
+            "`cells[1]`",
+        ),
+        (
+            json!({"op": "edit_shape", "id": "a", "mirror": {"x": "left"}}),
+            "`mirror.x`",
+        ),
+        (
+            json!({"op": "edit_shape", "id": "a", "at": [0, 0.5, 0]}),
+            "`at[1]`",
+        ),
+        (
+            json!({"op": "add_shape", "kind": "line", "thickness": "fat"}),
+            "`thickness`",
+        ),
+        (
+            json!({"op": "set_palette", "colors": [{"name": "a", "color": "red"}]}),
+            "`colors[0].color`",
+        ),
+        (json!({"op": "explode"}), "add_shape"),
+        (json!(7), "add_shape"),
+    ] {
+        let message = error(value);
+        assert!(message.contains(expected), "{message}");
+        assert!(message.contains("operation 1 of 1"), "{message}");
+    }
+}

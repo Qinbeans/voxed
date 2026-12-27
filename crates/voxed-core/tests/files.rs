@@ -164,3 +164,30 @@ fn links_cannot_lead_out_of_the_folder() {
     assert_eq!(fs::read(secret.join("keep.vox")).unwrap(), b"keep");
     assert_eq!(fs::read_dir(&secret).unwrap().count(), 2);
 }
+
+#[test]
+fn points_are_exported_in_the_files_own_cells() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut session = session(folder.path());
+    session.export_vox("a.vox").unwrap();
+    assert!(!folder.path().join("a.points.json").exists());
+
+    // Growing the model downwards moves the crop, and the point with it.
+    let grow = json!([
+        {"op": "paint_voxels", "color": "rust", "cells": [[-4, 0, -2]]},
+        {"op": "set_point", "name": "grip", "position": [0.5, 0, 1]}
+    ]);
+    session.apply(&operations(grow)).unwrap();
+    session.export_vox("a.vox").unwrap();
+    let read = || -> serde_json::Value {
+        serde_json::from_slice(&fs::read(folder.path().join("a.points.json")).unwrap()).unwrap()
+    };
+    assert_eq!(
+        read(),
+        json!({"model": "a.vox", "size": [5, 1, 3], "points": {"grip": [4.5, 0, 3]}})
+    );
+    let remove = json!([{"op": "remove_point", "name": "grip"}]);
+    session.apply(&operations(remove)).unwrap();
+    session.export_vox("a.vox").unwrap();
+    assert_eq!(read()["points"], json!({}));
+}

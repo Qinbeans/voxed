@@ -23,6 +23,19 @@ pub struct Frame<'a> {
     pub grid: bool,
 }
 
+impl Frame<'_> {
+    /// Where a point lands in a square picture, in pixels right and down.
+    pub fn place(&self, point: [f64; 3], side: u32) -> [f64; 2] {
+        let [x, y, _] = self.camera.project(point);
+        let [center_x, center_y, _] = self.camera.project(self.center);
+        let middle = f64::from(side) / 2.0;
+        [
+            middle + (x - center_x) * self.scale,
+            middle - (y - center_y) * self.scale,
+        ]
+    }
+}
+
 struct Corner {
     /// Pixels right and down, and nearness.
     at: [f64; 3],

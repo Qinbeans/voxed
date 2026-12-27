@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::document::PaletteColor;
+use crate::document::{PaletteColor, Point};
 use crate::editor::Editor;
 use crate::mesh::mesh;
 use crate::shapes::ShapeSpec;
@@ -26,7 +26,7 @@ pub struct ModelSummary {
 #[derive(Clone, Debug, Serialize)]
 pub struct ShapeEffect {
     pub id: String,
-    /// Mirrored copies included.
+    /// Repeats and mirrored copies included.
     pub bounds: Bounds,
     /// Cells it changed when its turn came.
     pub changed_voxels: usize,
@@ -67,6 +67,7 @@ pub struct ProjectSummary {
     pub triangles: Option<usize>,
     pub undo_steps: usize,
     pub redo_steps: usize,
+    pub points: Vec<Point>,
     pub palette: Vec<ColorSummary>,
 }
 
@@ -135,6 +136,7 @@ pub fn project(editor: &Editor, file: PathBuf) -> ProjectSummary {
         triangles: mesh(grid).ok().map(|mesh| mesh.triangle_count()),
         undo_steps: editor.undo_steps(),
         redo_steps: editor.redo_steps(),
+        points: project.points.clone(),
         palette: colors
             .map(|(position, color)| ColorSummary {
                 color: color.clone(),

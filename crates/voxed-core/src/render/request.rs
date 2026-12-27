@@ -50,6 +50,7 @@ pub struct PictureRequest {
     pub look_at: Option<[f64; 3]>,
     pub size: Option<u32>,
     pub grid: bool,
+    pub points: bool,
 }
 
 impl PictureRequest {
@@ -77,6 +78,7 @@ impl PictureRequest {
             look_at: self.look_at,
             size: self.size.unwrap_or(size),
             grid: self.grid,
+            points: self.points,
         })
     }
 }
