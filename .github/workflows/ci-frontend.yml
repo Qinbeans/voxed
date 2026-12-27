@@ -1,0 +1,43 @@
+# Runs only on non-draft PRs, only when these paths change, and not again on main after a merge
+# (the PR run already checked the same tree). Linux is the only system VoxEd supports.
+name: CI frontend
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - src/**
+      - static/**
+      - package.json
+      - pnpm-lock.yaml
+      - biome.json
+      - svelte.config.js
+      - vite.config.ts
+      - tsconfig.json
+      - components.json
+      - .github/workflows/ci-frontend.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-frontend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec biome ci .
+      - run: pnpm check
+      - run: pnpm test
+      - run: pnpm build
