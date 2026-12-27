@@ -1,7 +1,7 @@
 //! A part's place in a pose: turned, then moved.
 
 use super::sin_cos;
-use crate::document::{Pose, Position, Project, Stand};
+use crate::document::{Key, Pose, Position, Project, Stand};
 use crate::error::Result;
 use crate::shapes;
 use crate::voxels::Bounds;
@@ -47,6 +47,14 @@ impl Placement {
     pub fn position(&self, position: Position) -> Position {
         let turned = apply(self.turn, position);
         std::array::from_fn(|i| turned[i] + self.shift[i])
+    }
+
+    /// The three rows of a matrix that does the same: a turn, and a move in the last column.
+    pub fn rows(&self) -> [f64; 12] {
+        std::array::from_fn(|i| match i % 4 {
+            3 => self.shift[i / 4],
+            column => self.turn[i / 4][column],
+        })
     }
 
     pub fn direction(&self, direction: [f64; 3]) -> [f64; 3] {
@@ -100,8 +108,8 @@ pub fn turned(stand: &Stand, quarters: u8) -> Stand {
     if quarters.is_multiple_of(4) {
         return *stand;
     }
-    let one_axis = stand.turn.iter().filter(|n| **n != 0.0).count() <= 1;
-    let turn = if one_axis {
+    // Half a turn swaps no axes, so their order stays right.
+    let turn = if quarters % 4 == 2 || is_about_one_axis(stand) {
         shapes::turn(quarters, stand.turn)
     } else {
         // Around several axes in the same order, the angles have to be worked out again.
@@ -115,6 +123,46 @@ pub fn turned(stand: &Stand, quarters: u8) -> Stand {
         turn: turn.map(|n| n + 0.0),
         shift: shapes::turn(quarters, stand.shift).map(|n| n + 0.0),
     }
+}
+
+fn is_about_one_axis(stand: &Stand) -> bool {
+    stand.turn.iter().filter(|n| **n != 0.0).count() <= 1
+}
+
+/// The same for the keys of a clip. The same turn can be written in several ways, so each key
+/// gets the one nearest to the key before, or the part would spin on its way there.
+pub fn turned_track(keys: &mut [Key], quarters: u8) {
+    let mut before: Option<[f64; 3]> = None;
+    for key in keys {
+        let old = key.stand();
+        let new = turned(&old, quarters);
+        key.shift = new.shift;
+        key.turn = match before {
+            Some(before) if quarters % 2 == 1 && !is_about_one_axis(&old) => {
+                nearest(new.turn, before)
+            }
+            _ => new.turn,
+        };
+        before = Some(key.turn);
+    }
+}
+
+fn nearest(turn: [f64; 3], to: [f64; 3]) -> [f64; 3] {
+    let [x, y, z] = turn;
+    let ways = [turn, [x + 180.0, 180.0 - y, z + 180.0]].map(|way| {
+        std::array::from_fn(|i| {
+            let near = way[i] + ((to[i] - way[i]) / 360.0).round() * 360.0;
+            // As far as a turn may go.
+            if near.abs() > 360.0 {
+                way[i] % 360.0
+            } else {
+                near
+            }
+        })
+    });
+    let far = |way: &[f64; 3]| -> f64 { (0..3).map(|i| (way[i] - to[i]).abs()).sum() };
+    let [one, other] = ways;
+    if far(&other) < far(&one) { other } else { one }
 }
 
 /// Degrees about x, then y, then z that make this turn, to a millionth.

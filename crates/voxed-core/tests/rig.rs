@@ -217,3 +217,80 @@ fn a_game_can_swap_a_part_onto_a_turned_point() {
         assert_eq!(placed, there("lamp"), "{part}");
     }
 }
+
+/// `Track::sample` of `characters/rig.rs`: straight from one key to the next.
+fn sample(keys: &[(f64, [f64; 3])], time: f64) -> [f64; 3] {
+    if time <= keys[0].0 {
+        return keys[0].1;
+    }
+    let pair = keys.windows(2).find(|p| time >= p[0].0 && time <= p[1].0);
+    pair.map_or(keys[keys.len() - 1].1, |pair| {
+        let share = (time - pair[0].0) / (pair[1].0 - pair[0].0);
+        std::array::from_fn(|i| pair[0].1[i] + (pair[1].1[i] - pair[0].1[i]) * share)
+    })
+}
+
+#[test]
+fn the_game_reads_clips_as_they_are_played_here() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut session = session(folder.path());
+    let clips = json!([
+        {"op": "set_clip", "name": "fold", "duration": 0.5, "loop": true, "tracks": {
+            "stock": [{"at": 0, "then": "ease"}, {"at": 0.25, "turn": [0, 0, 180], "then": "hold"}, {"at": 0.5}]
+        }},
+        {"op": "set_clip", "name": "reload", "duration": 2, "tracks": {
+            "light": [{"at": 0, "then": "ease_in"}, {"at": 1, "move": [0, 3, -40], "then": "hold"}, {"at": 1.5, "move": [0, 0, -20], "then": "ease_out"}, {"at": 2}],
+            "stock": [{"at": 1, "turn": [10, 0, 0]}]
+        }, "markers": [{"name": "magazine_out", "at": 0.5}]}
+    ]);
+    session.apply(Author::Agent, &operations(clips)).unwrap();
+    session.export("gun.vox", &Choice::Separate).unwrap();
+    let path = folder.path().join("gun.rig.json");
+    let read_clips = characters::manifest::load_clips(&path).unwrap();
+    let rig = read(&path);
+    let project = session.editor().unwrap().project();
+    for (name, clip) in &project.clips {
+        let theirs = &read_clips[name];
+        assert_eq!(theirs.duration, clip.duration);
+        assert_eq!(theirs.looping, clip.looping);
+        for track in &theirs.tracks {
+            let keys: Vec<_> = track
+                .keys
+                .iter()
+                .map(|key| (key.time, key.angles))
+                .collect();
+            let shown = rig["clips"][name]["tracks"].as_array().unwrap();
+            let shown = shown.iter().find(|shown| shown["part"] == track.part);
+            let moves = shown.unwrap().get("moves").cloned();
+            let moves: Vec<(f64, [f64; 3])> = moves.map_or(vec![(0.0, [0.0; 3])], |moves| {
+                serde_json::from_value(moves).unwrap()
+            });
+            for step in 0..=(clip.duration * 48.0) as usize {
+                let time = step as f64 / 48.0;
+                // The end of a clip that loops is its start.
+                if clip.looping && time == clip.duration {
+                    continue;
+                }
+                let ours = clip.pose(time)[&track.part];
+                let close = |a: [f64; 3], b: [f64; 3], off: f64| {
+                    a.iter().zip(b).all(|(a, b)| (a - b).abs() <= off)
+                };
+                // Sixteen straight pieces for a curve.
+                assert!(close(sample(&keys, time), ours.turn, 0.6), "{name} {time}");
+                assert!(
+                    close(sample(&moves, time), ours.shift, 0.1),
+                    "{name} {time}"
+                );
+            }
+        }
+    }
+    let markers = &rig["clips"]["reload"]["markers"];
+    assert_eq!(*markers, json!([{"name": "magazine_out", "at": 0.5}]));
+    // A part's own file has only its own movement.
+    let light = read(&folder.path().join("gun.light.rig.json"));
+    assert_eq!(light["clips"].as_object().unwrap().len(), 1);
+    assert_eq!(
+        light["clips"]["reload"]["tracks"].as_array().unwrap().len(),
+        1
+    );
+}

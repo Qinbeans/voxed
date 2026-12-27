@@ -2,7 +2,7 @@
 
 use crate::document::{Part, Project};
 use crate::error::{Error, Result};
-use crate::posing::turned;
+use crate::posing::{turned, turned_track};
 use crate::shapes::{Anchor, Placing};
 
 /// From one place to another: shapes cannot stand between cells.
@@ -37,7 +37,7 @@ pub fn place(part: &mut Part, placing: &Placing) -> Result<Vec<String>> {
     Ok(painted)
 }
 
-/// Place a part and all it carries, and turn their poses with them.
+/// Place a part and all it carries, and turn their poses and clips with them.
 pub fn carry(project: &mut Project, part: usize, placing: &Placing) -> Result<Vec<String>> {
     let mut painted = Vec::new();
     if placing.is_none() {
@@ -49,6 +49,11 @@ pub fn carry(project: &mut Project, part: usize, placing: &Placing) -> Result<Ve
         for pose in project.poses.values_mut() {
             if let Some(stand) = pose.get_mut(name) {
                 *stand = turned(stand, placing.quarters());
+            }
+        }
+        for clip in project.clips.values_mut() {
+            if let Some(keys) = clip.tracks.get_mut(name) {
+                turned_track(keys, placing.quarters());
             }
         }
     }

@@ -13,6 +13,21 @@ pub const MAX_PARTS: usize = 128;
 /// Poses in one project.
 pub const MAX_POSES: usize = 256;
 
+/// Clips in one project.
+pub const MAX_CLIPS: usize = 256;
+
+/// Keys in one project, over all its clips.
+pub const MAX_KEYS: usize = 20_000;
+
+/// Named moments in one clip.
+pub const MAX_MARKERS: usize = 256;
+
+/// Longest clip, in seconds.
+pub const MAX_DURATION: f64 = 60.0;
+
+/// Moments in one strip.
+pub const MAX_FRAMES: usize = 24;
+
 /// Shapes in one project.
 pub const MAX_SHAPES: usize = 2000;
 

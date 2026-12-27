@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::document::{PaletteColor, Point, Pose, Seat};
+use crate::document::{Marker, PaletteColor, Point, Pose, Seat};
 use crate::editor::{Editor, Version};
 use crate::mesh::Mesh;
 use crate::shapes::ShapeSpec;
@@ -77,7 +77,19 @@ pub struct ProjectSummary {
     pub parts: Vec<PartPlace>,
     pub points: Vec<PointPlace>,
     pub poses: BTreeMap<String, Pose>,
+    pub clips: Vec<ClipSummary>,
     pub palette: Vec<ColorSummary>,
+}
+
+/// A clip without its keys.
+#[derive(Clone, Debug, Serialize)]
+pub struct ClipSummary {
+    pub name: String,
+    pub duration: f64,
+    #[serde(rename = "loop")]
+    pub looping: bool,
+    pub parts: Vec<String>,
+    pub markers: Vec<Marker>,
 }
 
 /// A part and what it sits on. The parts' own listing says more.
@@ -195,6 +207,17 @@ pub fn project(editor: &Editor, version: &Version, file: Option<PathBuf>) -> Pro
             })
             .collect(),
         poses: project.poses.clone(),
+        clips: project
+            .clips
+            .iter()
+            .map(|(name, clip)| ClipSummary {
+                name: name.clone(),
+                duration: clip.duration,
+                looping: clip.looping,
+                parts: clip.tracks.keys().cloned().collect(),
+                markers: clip.markers.clone(),
+            })
+            .collect(),
         palette: colors
             .map(|(position, color)| ColorSummary {
                 color: color.clone(),

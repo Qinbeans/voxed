@@ -7,6 +7,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::config::limits::MAX_FRAMES;
 use crate::document::{Pose, Project, Seat};
 use crate::editor::Version;
 use crate::error::{Error, Result, list};
@@ -14,6 +15,9 @@ use crate::input;
 use crate::operations::{Arrival, add_from, exchange, free_name};
 use crate::posing::placements;
 use crate::render::Scene;
+
+/// Moments in a strip when nobody says which.
+const STRIP: usize = 8;
 
 /// Left out, everything is shown as it is modelled.
 #[derive(Clone, Debug, Default)]
@@ -27,6 +31,12 @@ pub struct Look {
     /// By part or point: a [`PartFile`] or only its file, to see it there, or null to see the
     /// model without what is there.
     pub with: BTreeMap<String, Value>,
+    /// A clip, whose parts stand as it says and not as the pose does.
+    pub clip: Option<String>,
+    /// The one moment of it to show, in seconds.
+    pub at: Option<f64>,
+    /// Several moments, for a strip. Without `at` and these, it is shown from start to end.
+    pub times: Vec<f64>,
 }
 
 /// A part in another project.
@@ -229,18 +239,53 @@ fn shown(project: &Project, look: &Look, gone: &[String]) -> Result<Vec<usize>> 
     Ok(parts)
 }
 
-/// `exchanged` and `gone` as in [`Exchanged`].
+/// The moments of a clip that a strip shows, each with the markers since the one before.
+pub fn moments(project: &Project, look: &Look) -> Result<Vec<(f64, Vec<String>)>> {
+    let Some(name) = &look.clip else {
+        return Err(Error::invalid(
+            "at and times are moments of a clip: give clip too",
+        ));
+    };
+    let clip = project.clip(name)?;
+    let times = if look.times.is_empty() {
+        // One that loops ends where it starts.
+        let gaps = if clip.looping { STRIP } else { STRIP - 1 };
+        (0..STRIP)
+            .map(|n| clip.duration * n as f64 / gaps as f64)
+            .collect()
+    } else {
+        look.times.clone()
+    };
+    if times.len() > MAX_FRAMES {
+        return Err(Error::too_large(format!(
+            "a strip shows at most {MAX_FRAMES} moments, not {}",
+            times.len()
+        )));
+    }
+    let mut before = f64::NEG_INFINITY;
+    let mut moments = Vec::new();
+    for at in times {
+        clip.check_time(at)?;
+        let passed = clip.markers.iter().filter(|m| m.at > before && m.at <= at);
+        moments.push((at, passed.map(|marker| marker.name.clone()).collect()));
+        before = at;
+    }
+    Ok(moments)
+}
+
+/// `exchanged` and `gone` as in [`Exchanged`], and `at` a moment of the clip.
 pub fn scene<'a>(
     version: &'a Version,
     exchanged: Option<&'a Version>,
     look: &Look,
     gone: &[String],
+    at: Option<f64>,
 ) -> Result<Scene<'a>> {
     let before = &version.project;
     let version = exchanged.unwrap_or(version);
     let project = &version.project;
     let shown = shown(project, look, gone)?;
-    let pose = match &look.pose {
+    let mut pose = match &look.pose {
         // Only about parts that were left off, so nothing is posed.
         Some(Value::String(name))
             if before.poses.contains_key(name) && !project.poses.contains_key(name) =>
@@ -249,6 +294,12 @@ pub fn scene<'a>(
         }
         pose => read_pose(project, pose.as_ref())?,
     };
+    if let (Some(name), Some(at)) = (&look.clip, at) {
+        // Not there any more when it was only about parts that were left off.
+        if project.clips.contains_key(name) || !before.clips.contains_key(name) {
+            pose.extend(project.clip(name)?.pose(at));
+        }
+    }
     let places = placements(project, &pose)?;
     let meshes = version.meshes()?;
     let mut points = Vec::new();

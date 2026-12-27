@@ -5,7 +5,7 @@ mod looking;
 mod parts;
 mod summary;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -14,17 +14,20 @@ use serde_json::Value;
 pub use looking::{Look, PartFile};
 pub use parts::{PartBrief, PartSummary, PartsBrief, PartsSummary};
 pub use summary::{
-    ColorSummary, ModelSummary, PartPlace, PointPlace, ProjectSummary, ShapeEffect, ShapeSummary,
+    ClipSummary, ColorSummary, ModelSummary, PartPlace, PointPlace, ProjectSummary, ShapeEffect,
+    ShapeSummary,
 };
 
 use crate::config::limits::MAX_PROJECT_BYTES;
-use crate::document::{Point, Project};
+use crate::document::{Clip, Point, Project};
+
 use crate::editor::{Author, Editor};
 use crate::error::{Error, Result};
 use crate::export::{Choice, ExportedPart, VOX_EXTENSION, VoxModel, bundle};
 use crate::files::{PROJECT_EXTENSION, Workspace, from_text, to_text};
 use crate::operations::{Arrival, Operation, take_out};
-use crate::render::{Picture, PictureOptions, picture};
+use crate::posing::{Motion, Watched, motion};
+use crate::render::{Picture, PictureRequest, picture, strip};
 use loading::Library;
 
 const PICTURE_EXTENSION: &str = ".png";
@@ -431,19 +434,78 @@ impl Session {
         Ok(travelled(editor, steps))
     }
 
-    pub fn parts(&self, pose: Option<&Value>) -> Result<PartsSummary> {
-        parts::parts(self.editor()?.current(), pose)
+    /// `moment` is a clip and a time in it.
+    pub fn parts(&self, pose: Option<&Value>, moment: Option<(&str, f64)>) -> Result<PartsSummary> {
+        parts::parts(self.editor()?.current(), pose, moment)
+    }
+
+    /// A pose or clip as the window plays it, with what is being dragged.
+    pub fn motion(&self, watched: &Watched) -> Result<Motion> {
+        let shown = self.editor()?.shown();
+        motion(&shown.project, &shown.built, watched)
+    }
+
+    /// One clip, or all of them.
+    pub fn clips(&self, name: Option<&str>) -> Result<BTreeMap<String, Clip>> {
+        let project = self.editor()?.project();
+        Ok(match name {
+            Some(name) => [(name.to_owned(), project.clip(name)?.clone())].into(),
+            None => project.clips.clone(),
+        })
     }
 
     /// The project does not change, whatever `look` exchanges.
-    pub fn capture(&self, options: &PictureOptions, look: &Look) -> Result<Captured> {
+    /// With a clip and no single moment of it, a strip.
+    pub fn capture(&self, request: &PictureRequest, look: &Look) -> Result<Captured> {
         let version = self.editor()?.current();
         let exchanged = looking::exchanged(version, look, |file| {
             Library::default().read(self.workspace()?, file)
         })?;
-        let scene = looking::scene(version, exchanged.version.as_ref(), look, &exchanged.gone)?;
+        let scene = |at| {
+            let new = exchanged.version.as_ref();
+            looking::scene(version, new, look, &exchanged.gone, at)
+        };
+        // The new parts may bring the clip, or only parts that are left off were in it.
+        let mut projects = exchanged
+            .version
+            .iter()
+            .chain([version])
+            .map(|v| &v.project);
+        let has_clip = |project: &&Project| {
+            let name = look.clip.as_ref();
+            name.is_some_and(|name| project.clips.contains_key(name))
+        };
+        let project = projects.find(has_clip).unwrap_or(&version.project);
+        let is_clip = look.clip.is_some() || !look.times.is_empty();
+        let picture = match look.at {
+            Some(at) => {
+                let one = Look {
+                    times: vec![at],
+                    ..look.clone()
+                };
+                if !look.times.is_empty() {
+                    return Err(Error::invalid(
+                        "give at for one moment or times for a strip, but not both",
+                    ));
+                }
+                looking::moments(project, &one)?;
+                picture(&scene(Some(at))?, &request.options()?)?
+            }
+            None if is_clip => {
+                let moments = looking::moments(project, look)?;
+                let scenes = moments.into_iter().map(|(at, markers)| {
+                    let title = format!("{:.2} S", at);
+                    Ok((title, markers.join(" "), scene(Some(at))?))
+                });
+                strip(
+                    &scenes.collect::<Result<Vec<_>>>()?,
+                    &request.strip_options()?,
+                )?
+            }
+            None => picture(&scene(None)?, &request.options()?)?,
+        };
         Ok(Captured {
-            picture: picture(&scene, options)?,
+            picture,
             arrivals: exchanged.arrivals,
         })
     }

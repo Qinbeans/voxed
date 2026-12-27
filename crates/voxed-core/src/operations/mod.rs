@@ -2,6 +2,7 @@
 //! and nothing changes a project any other way.
 
 mod apply;
+mod clips;
 mod colors;
 mod exchanging;
 mod moving;
@@ -16,6 +17,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub use apply::{Touched, apply};
+pub use clips::{RemoveClip, SetClip};
 pub use colors::{EditColor, SetPalette};
 pub use exchanging::{
     Arrival, ExchangePart, Loaded, add as add_from, exchange, free_name, take_out,
@@ -30,7 +32,7 @@ use crate::error::{Error, Result, list};
 use crate::input;
 use crate::shapes::{ShapePatch, ShapeSpec};
 
-const NAMES: [&str; 18] = [
+const NAMES: [&str; 20] = [
     "add_shape",
     "edit_shape",
     "remove_shape",
@@ -49,6 +51,8 @@ const NAMES: [&str; 18] = [
     "remove_part",
     "set_pose",
     "remove_pose",
+    "set_clip",
+    "remove_clip",
 ];
 
 /// One change. In a batch, `op` names it and the other fields are those of the tool with the
@@ -74,6 +78,8 @@ pub enum Operation {
     RemovePart(RemovePart),
     SetPose(SetPose),
     RemovePose(RemovePose),
+    SetClip(SetClip),
+    RemoveClip(RemoveClip),
 }
 
 impl Operation {
@@ -97,6 +103,8 @@ impl Operation {
             Self::RemovePart(_) => "remove_part",
             Self::SetPose(_) => "set_pose",
             Self::RemovePose(_) => "remove_pose",
+            Self::SetClip(_) => "set_clip",
+            Self::RemoveClip(_) => "remove_clip",
         }
     }
 
@@ -133,6 +141,8 @@ impl Operation {
             "remove_part" => Self::RemovePart(input::read(value)?),
             "set_pose" => Self::SetPose(input::read(value)?),
             "remove_pose" => Self::RemovePose(input::read(value)?),
+            "set_clip" => Self::SetClip(input::read(value)?),
+            "remove_clip" => Self::RemoveClip(input::read(value)?),
             _ => {
                 return Err(Error::invalid(format!(
                     "`op` must be one of {}, not {op:?}",

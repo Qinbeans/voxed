@@ -40,7 +40,7 @@ pub struct AddPart {
 pub struct EditPart {
     /// The part to change.
     pub name: String,
-    /// Rename it. What sits on it and the poses follow.
+    /// Rename it. What sits on it, the poses and the clips follow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_name: Option<String>,
     /// Put it on another point. It moves there with all that sits on it, unless carry is false.
@@ -205,6 +205,11 @@ fn rename(project: &mut Project, number: usize, new_name: &str) -> Result<()> {
             pose.insert(new_name.to_owned(), stand);
         }
     }
+    for clip in project.clips.values_mut() {
+        if let Some(keys) = clip.tracks.remove(&old) {
+            clip.tracks.insert(new_name.to_owned(), keys);
+        }
+    }
     Ok(())
 }
 
@@ -230,7 +235,7 @@ pub fn remove(project: &mut Project, remove: &RemovePart) -> Result<()> {
     Ok(())
 }
 
-/// Remove a part and all it carries, also from the poses. Returns their names.
+/// Remove a part and all it carries, also from the poses and clips. Returns their names.
 pub fn remove_branch(project: &mut Project, number: usize) -> Vec<String> {
     let branch = project.branch(number);
     let gone: Vec<String> = branch
@@ -238,10 +243,7 @@ pub fn remove_branch(project: &mut Project, number: usize) -> Vec<String> {
         .map(|part| project.parts[*part].name.clone())
         .collect();
     project.parts.retain(|part| !gone.contains(&part.name));
-    project.poses.retain(|_, pose| {
-        pose.retain(|part, _| !gone.contains(part));
-        !pose.is_empty()
-    });
+    project.retain_motion(|part| !gone.iter().any(|name| name == part));
     gone
 }
 

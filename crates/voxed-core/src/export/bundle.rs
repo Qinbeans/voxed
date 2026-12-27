@@ -69,7 +69,12 @@ pub fn bundle(project: &Project, built: &Built, stem: &str, choice: &Choice) -> 
 /// A model that needs nothing but its voxels and points.
 fn is_plain(project: &Project) -> bool {
     match &project.parts[..] {
-        [only] => only.mount.is_none() && only.joint.is_none() && project.poses.is_empty(),
+        [only] => {
+            only.mount.is_none()
+                && only.joint.is_none()
+                && project.poses.is_empty()
+                && project.clips.is_empty()
+        }
         _ => false,
     }
 }

@@ -1,6 +1,6 @@
 //! What is different between two states of a project, for telling and showing somebody else.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use serde::Serialize;
 
@@ -21,6 +21,8 @@ pub struct Difference {
     pub points: bool,
     /// Which parts there are, what they sit on, which shapes are in them, or the poses.
     pub parts: bool,
+    /// Clips that are new, changed or gone.
+    pub clips: Vec<String>,
 }
 
 impl Difference {
@@ -34,6 +36,7 @@ impl Difference {
             palette: before.palette != after.palette,
             points: !before.points().map(named).eq(after.points().map(named)),
             parts: before.poses != after.poses || !divided_alike(before, after),
+            clips: changed_clips(before, after),
             ..Self::default()
         };
         let mut kept = Vec::new();
@@ -90,8 +93,23 @@ impl Difference {
             (self.parts, "changed the parts"),
         ];
         told.extend(rest.iter().filter(|(is, _)| *is).map(|(_, t)| (*t).into()));
+        if !self.clips.is_empty() {
+            told.push(format!(
+                "changed the clips {}",
+                crate::error::list(&self.clips)
+            ));
+        }
         told.join("; ")
     }
+}
+
+fn changed_clips(before: &Project, after: &Project) -> Vec<String> {
+    let names: BTreeSet<&String> = before.clips.keys().chain(after.clips.keys()).collect();
+    let changed = names.into_iter();
+    changed
+        .filter(|name| before.clips.get(*name) != after.clips.get(*name))
+        .cloned()
+        .collect()
 }
 
 fn named<'a>((part, point): (&'a Part, &'a Point)) -> (&'a str, &'a Point) {

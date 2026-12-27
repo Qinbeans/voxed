@@ -74,7 +74,7 @@ impl VoxedMcp {
     }
 
     #[tool(
-        description = "Describe the open project: file, unsaved changes, size and bounds in voxels, voxel and triangle counts, undo steps, parts, points, poses, and the palette with how much each color is used.",
+        description = "Describe the open project: file, unsaved changes, size and bounds in voxels, voxel and triangle counts, undo steps, parts, points, poses, clips, and the palette with how much each color is used.",
         annotations(read_only_hint = true)
     )]
     fn describe_project(&self) -> CallToolResult {

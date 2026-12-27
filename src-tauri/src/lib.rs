@@ -51,6 +51,7 @@ pub fn run(session: Session) {
             commands::files::export_model,
             commands::looking::snapshot,
             commands::looking::model_mesh,
+            commands::looking::motion,
             commands::looking::shape_at,
         ])
         .run(tauri::generate_context!())

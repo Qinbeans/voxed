@@ -1,7 +1,7 @@
 //! Carry out one operation on a project.
 
 use super::exchanging::{self, Arrival};
-use super::{Operation, colors, painting, parts, points, poses, shapes};
+use super::{Operation, clips, colors, painting, parts, points, poses, shapes};
 use crate::document::Project;
 use crate::error::Result;
 
@@ -74,6 +74,8 @@ pub fn apply(project: &mut Project, operation: &Operation) -> Result<Touched> {
         }
         Operation::RemovePart(remove) => parts::remove(project, remove).map(Touched::none),
         Operation::SetPose(set) => poses::set(project, set).map(Touched::none),
+        Operation::SetClip(set) => clips::set(project, set).map(Touched::none),
+        Operation::RemoveClip(remove) => clips::remove(project, remove).map(Touched::none),
         Operation::RemovePose(remove) => poses::remove(project, remove).map(Touched::none),
     }
 }

@@ -89,7 +89,7 @@ impl Bench {
     }
 
     fn picture(&self, look: &Look) -> Image {
-        let options = PictureRequest::default().options().unwrap();
+        let options = PictureRequest::default();
         self.session.capture(&options, look).unwrap().picture.image
     }
 }
@@ -398,7 +398,7 @@ fn a_picture_with_a_part_is_one_of_the_model_after_the_exchange() {
 
     // A part on a point that only the new part has.
     bench.long_handguard("top");
-    let options = PictureRequest::default().options().unwrap();
+    let options = PictureRequest::default();
     let both = json!({"top": light, "handguard": "parts/long.voxed.json"});
     let done = bench.session.capture(&options, &with(both)).unwrap();
     assert_eq!(done.arrivals[0].left_off, ["light"]);

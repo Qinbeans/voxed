@@ -5,6 +5,7 @@ use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
+use voxed_core::Error;
 use voxed_core::operations::{
     AddPart, EditPart, ExchangePart, MoveShapes, Operation, RemovePart, RemovePose, SetPose,
     SplitShape,
@@ -22,6 +23,10 @@ struct ListParts {
     #[serde(default)]
     #[schemars(with = "Option<PoseArgument>")]
     pose: Option<Value>,
+    /// Look at them at a moment of this clip instead, which shows what is in the way then.
+    clip: Option<String>,
+    /// With clip: the moment, in seconds. Default: its start.
+    at: Option<f64>,
     /// Also list each part's bounds, voxels, joint and points, where parts overlap, and what the
     /// poses are. That is long for a model with many parts.
     #[serde(default)]
@@ -67,11 +72,18 @@ impl VoxedMcp {
     }
 
     #[tool(
-        description = "List the parts, each after the one it sits on, with its size and how many other parts it overlaps, which is having voxels in the same cells; and the names of the poses. details: true adds the rest: bounds, voxels, joints, points with what sits on them, where parts overlap, and the poses. With a pose, everything is as it is in that pose, which shows whether a folded stock clears the rest and how long the model is then.",
+        description = "List the parts, each after the one it sits on, with its size and how many other parts it overlaps, which is having voxels in the same cells; and the names of the poses and clips. details: true adds the rest: bounds, voxels, joints, points with what sits on them, where parts overlap, and the poses. With a pose, everything is as it is in that pose, which shows whether a folded stock clears the rest and how long the model is then.",
         annotations(read_only_hint = true)
     )]
     fn list_parts(&self, Parameters(args): Parameters<ListParts>) -> CallToolResult {
-        let parts = |session: &mut Session| session.parts(args.pose.as_ref());
+        let parts = |session: &mut Session| {
+            if args.clip.is_none() && args.at.is_some() {
+                return Err(Error::invalid("at is a moment of a clip: give clip too"));
+            }
+            let clip = args.clip.as_deref();
+            let moment = clip.map(|clip| (clip, args.at.unwrap_or_default()));
+            session.parts(args.pose.as_ref(), moment)
+        };
         if args.details {
             self.answer(parts)
         } else {
@@ -80,7 +92,7 @@ impl VoxedMcp {
     }
 
     #[tool(
-        description = "Put a part from another project file in place of one: a longer barrel, another stock. Its mount goes onto the point the old one sat on, turned as the point says. It keeps the old part's name, so poses still work, and brings its own turn in poses if the file has any. What sat on the old part goes to the points with the same names; what finds none is removed and returned as left_off. Colors and shape ids that clash get new names, which are returned. undo brings everything back. To only look at it, use capture and its with."
+        description = "Put a part from another project file in place of one: a longer barrel, another stock. Its mount goes onto the point the old one sat on, turned as the point says. It keeps the old part's name, so poses still work, and brings its own poses and movement in clips if the file has any. What sat on the old part goes to the points with the same names; what finds none is removed and returned as left_off. Colors and shape ids that clash get new names, which are returned. undo brings everything back. To only look at it, use capture and its with."
     )]
     fn exchange_part(&self, Parameters(change): Parameters<ExchangePart>) -> CallToolResult {
         self.operate("exchange_part", [Operation::ExchangePart(change)])

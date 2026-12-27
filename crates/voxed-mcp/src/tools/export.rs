@@ -38,7 +38,7 @@ impl Export {
 #[tool_router(router = export_tools, vis = "pub(crate)")]
 impl VoxedMcp {
     #[tool(
-        description = "Write the model as a MagicaVoxel .vox file for the game, cropped to its voxels. Returns its size, and the offset: a project coordinate minus the offset is the coordinate in the file. Points go into NAME.points.json beside NAME.vox, in the file's cells. A project with several parts gives one .vox with a model for each, and NAME.rig.json, which says how they fit together, with their points and the poses. With separate, every part gets a .vox and a .rig.json of its own, and NAME.rig.json lists them all; with part, only that one is written, with the point it sits on as its mount."
+        description = "Write the model as a MagicaVoxel .vox file for the game, cropped to its voxels. Returns its size, and the offset: a project coordinate minus the offset is the coordinate in the file. Points go into NAME.points.json beside NAME.vox, in the file's cells. A project with several parts gives one .vox with a model for each, and NAME.rig.json, which says how they fit together, with their points, the poses and the clips. With separate, every part gets a .vox and a .rig.json of its own, and NAME.rig.json lists them all; with part, only that one is written, with the point it sits on as its mount."
     )]
     fn export(&self, Parameters(args): Parameters<Export>) -> CallToolResult {
         self.answer(|session| session.export(&args.file, &args.choice()?))

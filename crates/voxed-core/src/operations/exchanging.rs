@@ -9,9 +9,9 @@ use serde::{Deserialize, Serialize};
 use super::moving::{carry, place};
 use super::parts::{refuse_taken_part, remove_branch, seated};
 use crate::config::limits::MAX_NAME;
-use crate::document::{Mount, Part, Project, Seat};
+use crate::document::{Clip, Mount, Part, Project, Seat};
 use crate::error::{Error, Result};
-use crate::posing::turned;
+use crate::posing::{turned, turned_track};
 use crate::shapes::{Anchor, Placing};
 
 /// The project a part comes from. An operation names only its file; whoever may read files
@@ -59,6 +59,9 @@ pub struct Arrival {
     /// Poses that the file has for this part, which now hold here too.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub poses: Vec<String>,
+    /// The same for clips.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub clips: Vec<String>,
     /// Shapes that cannot be turned exactly, and are painted voxels now.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub became_voxels: Vec<String>,
@@ -183,8 +186,8 @@ fn placing(new: &Part, there: Anchor, here: Anchor) -> Result<Placing> {
     })
 }
 
-/// A copy of a part with places, ids and colours as they have to be here. Its colours and poses
-/// are added to the project.
+/// A copy of a part with places, ids and colours as they have to be here. Its colours, poses
+/// and clips are added to the project.
 fn bring(
     project: &mut Project,
     source: &Project,
@@ -212,10 +215,45 @@ fn bring(
         renamed_shapes,
         renamed_colors,
         poses,
+        clips: bring_clips(project, source, &new.name, name, placing.quarters()),
         became_voxels,
         ids: part.shapes.iter().map(|shape| shape.id.clone()).collect(),
     };
     Ok((part, arrival))
+}
+
+/// Add how a part moves in the source's clips. Where there is a clip with that name, it is made
+/// to last as long as that one.
+fn bring_clips(
+    project: &mut Project,
+    source: &Project,
+    from: &str,
+    name: &str,
+    quarters: u8,
+) -> Vec<String> {
+    let mut brought = Vec::new();
+    for (clip_name, theirs) in &source.clips {
+        let Some(keys) = theirs.tracks.get(from) else {
+            continue;
+        };
+        let mut keys = keys.clone();
+        turned_track(&mut keys, quarters);
+        let ours = project
+            .clips
+            .entry(clip_name.clone())
+            .or_insert_with(|| Clip {
+                tracks: BTreeMap::new(),
+                ..theirs.clone()
+            });
+        if ours.duration != theirs.duration {
+            for key in &mut keys {
+                key.at = (key.at / theirs.duration * ours.duration).min(ours.duration);
+            }
+        }
+        ours.tracks.insert(name.to_owned(), keys);
+        brought.push(clip_name.clone());
+    }
+    brought
 }
 
 fn rename_shapes(project: &Project, part: &mut Part) -> BTreeMap<String, String> {
@@ -299,11 +337,6 @@ pub fn take_out(
     if !used.is_empty() {
         palette.colors.retain(|color| used.contains(&color.name));
     }
-    let mut poses = project.poses.clone();
-    poses.retain(|_, pose| {
-        pose.retain(|part, _| parts.iter().any(|kept| kept.name == *part));
-        !pose.is_empty()
-    });
 
     let mut placing = fixed();
     if let Some((seat, (_, point))) = parts[0].on.take().zip(project.seat(&project.parts[number])) {
@@ -317,8 +350,11 @@ pub fn take_out(
         name: name.to_owned(),
         palette,
         parts,
-        poses,
+        poses: project.poses.clone(),
+        clips: project.clips.clone(),
     };
+    let kept: HashSet<String> = own.parts.iter().map(|part| part.name.clone()).collect();
+    own.retain_motion(|part| kept.contains(part));
     let painted = carry(&mut own, 0, &placing)?;
     own.check()?;
     Ok((own, painted))

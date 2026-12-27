@@ -56,6 +56,7 @@ pub struct PartsSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overlaps_note: Option<&'static str>,
     pub poses: BTreeMap<String, Pose>,
+    pub clips: Vec<String>,
 }
 
 /// The parts at a glance.
@@ -65,6 +66,7 @@ pub struct PartsBrief {
     pub parts: Vec<PartBrief>,
     pub size: Option<[i32; 3]>,
     pub poses: Vec<String>,
+    pub clips: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overlaps_note: Option<&'static str>,
 }
@@ -98,14 +100,26 @@ impl PartsSummary {
                 .collect(),
             size: self.size,
             poses: self.poses.into_keys().collect(),
+            clips: self.clips,
             overlaps_note: self.overlaps_note,
         }
     }
 }
 
-pub fn parts(version: &Version, pose: Option<&Value>) -> Result<PartsSummary> {
+/// `moment` is a clip and a time in it, on top of the pose.
+pub fn parts(
+    version: &Version,
+    pose: Option<&Value>,
+    moment: Option<(&str, f64)>,
+) -> Result<PartsSummary> {
     let project = &version.project;
-    let places = placements(project, &read_pose(project, pose)?)?;
+    let mut pose = read_pose(project, pose)?;
+    if let Some((name, at)) = moment {
+        let clip = project.clip(name)?;
+        clip.check_time(at)?;
+        pose.extend(clip.pose(at));
+    }
+    let places = placements(project, &pose)?;
     let mut summaries = Vec::new();
     for number in project.branch(project.root()?) {
         let (part, place) = (&project.parts[number], places[number]);
@@ -156,5 +170,6 @@ pub fn parts(version: &Version, pose: Option<&Value>) -> Result<PartsSummary> {
             "not every pair was compared: these parts are too large and too many in one place",
         ),
         poses: project.poses.clone(),
+        clips: project.clips.keys().cloned().collect(),
     })
 }

@@ -34,7 +34,8 @@ Give each shape an id you will remember; call capture often and look at the pict
 with edit_shape rather than starting again. Colors are palette names: describe_project lists \
 them. Name the places the game needs, such as a grip or a muzzle, with set_point. A model whose \
 pieces move or are swapped has parts: name the point a piece sits on, then add_part. \
-save_part puts one in a file of its own, and exchange_part swaps another in. Work is only \
+save_part puts one in a file of its own, and exchange_part swaps another in. \
+set_clip makes parts move over time. Work is only \
 kept by save_project; export writes the .vox for the game. File paths are relative to the \
 project's folder.";
 
@@ -54,6 +55,7 @@ impl VoxedMcp {
                 + Self::color_tools()
                 + Self::point_tools()
                 + Self::part_tools()
+                + Self::clip_tools()
                 + Self::history_tools()
                 + Self::picture_tools()
                 + Self::export_tools(),

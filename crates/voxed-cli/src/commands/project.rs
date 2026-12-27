@@ -14,13 +14,13 @@ pub fn describe(project: &Path) -> Result<()> {
 }
 
 pub fn capture(project: &Path, output: &Path, request: &PictureRequest, look: &Look) -> Result<()> {
-    let picture = open(project)?.capture(&request.options()?, look)?.picture;
+    let picture = open(project)?.capture(request, look)?.picture;
     let (folder, name) = split(output)?;
     print(&Session::new(folder)?.write_picture(name, &picture.image.to_png()?)?)
 }
 
 pub fn parts(project: &Path, pose: Option<String>, details: bool) -> Result<()> {
-    let parts = open(project)?.parts(pose.map(Into::into).as_ref())?;
+    let parts = open(project)?.parts(pose.map(Into::into).as_ref(), None)?;
     if details {
         print(&parts)
     } else {

@@ -4,9 +4,9 @@
 use std::collections::HashSet;
 
 use super::point::check_position;
-use super::{Part, Pose, Project, check_name};
+use super::{Clip, Part, Pose, Project, check_name};
 use crate::config::limits::{
-    MAX_PAINTED_CELLS, MAX_PARTS, MAX_POINTS, MAX_POSES, MAX_SHAPES, MAX_WORK,
+    MAX_CLIPS, MAX_KEYS, MAX_PAINTED_CELLS, MAX_PARTS, MAX_POINTS, MAX_POSES, MAX_SHAPES, MAX_WORK,
 };
 use crate::error::{Error, Result, list};
 
@@ -18,6 +18,7 @@ impl Project {
         self.check_points()?;
         self.check_tree()?;
         self.check_poses()?;
+        self.check_clips()?;
         self.check_shapes()
     }
 
@@ -144,6 +145,31 @@ impl Project {
                 .map_err(|error| error.within(format!("part {part:?}")))?;
         }
         Ok(())
+    }
+
+    fn check_clips(&self) -> Result<()> {
+        let tracks = self.clips.values().flat_map(|clip| clip.tracks.values());
+        let keys: usize = tracks.map(Vec::len).sum();
+        if self.clips.len() > MAX_CLIPS || keys > MAX_KEYS {
+            return Err(Error::too_large(format!(
+                "a project holds at most {MAX_CLIPS} clips with {MAX_KEYS} keys, not {} with \
+                 {keys}",
+                self.clips.len()
+            )));
+        }
+        for (name, clip) in &self.clips {
+            check_name("clip", name)?;
+            self.check_clip(clip)
+                .map_err(|error| error.within(format!("clip {name:?}")))?;
+        }
+        Ok(())
+    }
+
+    pub fn check_clip(&self, clip: &Clip) -> Result<()> {
+        for part in clip.tracks.keys() {
+            self.part(part)?;
+        }
+        clip.check()
     }
 
     fn check_shapes(&self) -> Result<()> {

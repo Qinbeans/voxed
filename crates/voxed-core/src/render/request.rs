@@ -8,6 +8,7 @@ use crate::error::{Error, Result};
 
 const SHEET_SIZE: u32 = 1024;
 const VIEW_SIZE: u32 = 768;
+const STRIP_SIZE: u32 = 1536;
 
 /// What to show: one view, or a sheet of four.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -54,6 +55,24 @@ pub struct PictureRequest {
 }
 
 impl PictureRequest {
+    /// For several moments beside each other: from the right side unless it says otherwise.
+    pub fn strip_options(&self) -> Result<PictureOptions> {
+        if self.view == Some(Shot::Sheet) {
+            return Err(Error::invalid(
+                "a strip shows every moment from one side: give view one of the others, or at \
+                 for a sheet of one moment",
+            ));
+        }
+        let is_free = self.yaw.is_some() || self.pitch.is_some();
+        let view = self.view.or((!is_free).then_some(Shot::Right));
+        Self {
+            view,
+            size: self.size.or(Some(STRIP_SIZE)),
+            ..self.clone()
+        }
+        .options()
+    }
+
     pub fn options(&self) -> Result<PictureOptions> {
         let angle = match (self.view, self.yaw, self.pitch) {
             (None, None, None) => Angle::Sheet,

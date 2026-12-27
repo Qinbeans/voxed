@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Palette, Part, Point, Pose, Position};
+use super::{Clip, Palette, Part, Point, Pose, Position};
 use crate::error::{Error, Result, list};
 use crate::shapes::{Anchor, Shape};
 
@@ -16,6 +16,8 @@ pub struct Project {
     pub parts: Vec<Part>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub poses: BTreeMap<String, Pose>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub clips: BTreeMap<String, Clip>,
 }
 
 impl Project {
@@ -25,6 +27,7 @@ impl Project {
             palette: Palette::starter(),
             parts: vec![Part::default()],
             poses: BTreeMap::new(),
+            clips: BTreeMap::new(),
         };
         project.check()?;
         Ok(project)
@@ -134,6 +137,27 @@ impl Project {
             next += 1;
         }
         found
+    }
+
+    pub fn clip(&self, name: &str) -> Result<&Clip> {
+        self.clips.get(name).ok_or_else(|| {
+            Error::not_found(format!(
+                "no clip called {name:?}; there are: {}",
+                list(self.clips.keys())
+            ))
+        })
+    }
+
+    /// Leave parts out of the poses and clips. Those that then say nothing go.
+    pub fn retain_motion(&mut self, keep: impl Fn(&str) -> bool) {
+        self.poses.retain(|_, pose| {
+            pose.retain(|part, _| keep(part));
+            !pose.is_empty()
+        });
+        self.clips.retain(|_, clip| {
+            clip.tracks.retain(|part, _| keep(part));
+            !clip.tracks.is_empty()
+        });
     }
 
     pub fn pose(&self, name: &str) -> Result<&Pose> {

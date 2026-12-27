@@ -119,6 +119,12 @@ pub struct LookArgs {
     /// Leave out this part and what sits on it; may be given several times
     #[arg(long, value_name = "NAME")]
     hide: Vec<String>,
+    /// Show a clip as a strip of moments
+    #[arg(long, value_name = "NAME")]
+    clip: Option<String>,
+    /// With --clip: only this moment, in seconds
+    #[arg(long, value_name = "SECONDS", requires = "clip")]
+    at: Option<f64>,
     /// Show another part there, from a file in the project's folder or below; without a file,
     /// leave the part out. May be given several times
     #[arg(long, value_name = "PART=FILE", value_parser = with)]
@@ -144,6 +150,9 @@ impl From<LookArgs> for Look {
             parts: args.part,
             hide: args.hide,
             with: args.with.into_iter().collect(),
+            clip: args.clip,
+            at: args.at,
+            times: Vec::new(),
         }
     }
 }

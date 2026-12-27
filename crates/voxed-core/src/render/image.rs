@@ -33,6 +33,17 @@ impl Image {
         }
     }
 
+    /// The rows in the middle.
+    pub fn cropped(&self, height: u32) -> Self {
+        let height = height.min(self.height);
+        let start = ((self.height - height) / 2 * self.width) as usize;
+        Self {
+            width: self.width,
+            height,
+            pixels: self.pixels[start..start + (height * self.width) as usize].to_vec(),
+        }
+    }
+
     /// Average every `factor` x `factor` pixels into one.
     pub fn shrunk(&self, factor: u32) -> Self {
         let (width, height) = (self.width / factor, self.height / factor);

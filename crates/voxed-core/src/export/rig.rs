@@ -1,12 +1,13 @@
 //! `NAME.rig.json`: how the parts in `.vox` files fit together.
 //!
 //! It loads in Dungeon and Friends' `characters/manifest.rs` as it is, which reads `name` and
-//! each part's `name`, `model`, `joint`, `attach` and `parent`. `mount`, `points`, `turns` and
+//! each part's `name`, `model`, `joint`, `attach` and `parent`, and the turns in `clips`. `mount`, `points`, `turns` and
 //! `poses` are there for Backup. The README describes the format for whoever writes a reader.
 
 use serde_json::{Map, Value, json};
 
 use super::VoxModel;
+use super::clips::clips;
 use super::points::{by_name, numbers, points_in, position_in, turns};
 use crate::document::{Part, Pose, Project};
 use crate::files::json_text;
@@ -30,6 +31,11 @@ pub fn to_rig(name: &str, project: &Project, written: &[Written]) -> String {
     let poses = poses(project, written);
     if !poses.is_empty() {
         rig["poses"] = Value::Object(poses);
+    }
+    let there = |part: &str| written.iter().any(|one| one.part.name == part);
+    let clips = clips(project, there);
+    if !clips.is_empty() {
+        rig["clips"] = Value::Object(clips);
     }
     json_text(&rig)
 }

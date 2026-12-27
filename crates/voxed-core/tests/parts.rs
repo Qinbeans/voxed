@@ -306,21 +306,21 @@ fn bounds(parts: &PartsSummary, name: &str) -> ([i32; 3], [i32; 3]) {
 #[test]
 fn a_pose_turns_a_part_with_all_it_carries() {
     let (_folder, session) = session();
-    let rest = session.parts(None).unwrap();
+    let rest = session.parts(None, None).unwrap();
     let names: Vec<_> = rest.parts.iter().map(|part| part.name.as_str()).collect();
     assert_eq!(names, ["body", "stock", "handguard", "light"]);
     assert_eq!(rest.size, Some([4, 32, 8]));
     assert!(rest.overlaps.is_empty(), "{:?}", rest.overlaps);
 
     // Half a turn about x = 3, y = 0: beside the body.
-    let folded = session.parts(Some(&json!("folded"))).unwrap();
+    let folded = session.parts(Some(&json!("folded")), None).unwrap();
     assert_eq!(bounds(&folded, "stock"), ([3, 0, 2], [6, 10, 6]));
     assert!(folded.overlaps.is_empty(), "{:?}", folded.overlaps);
     assert_eq!(folded.size, Some([7, 22, 8]));
 
     // A quarter about x, counter-clockwise from +x: y becomes z. The light follows.
     let up = json!({"handguard": {"turn": [90, 0, 0], "move": [0, 0, 1]}});
-    let up = session.parts(Some(&up)).unwrap();
+    let up = session.parts(Some(&up), None).unwrap();
     assert_eq!(bounds(&up, "handguard"), ([1, 10, 6], [3, 14, 16]));
     assert_eq!(bounds(&up, "light"), ([-1, 11, 8], [1, 13, 12]));
     // The two rows of the handguard that stand in the body's top corner.
@@ -331,11 +331,15 @@ fn a_pose_turns_a_part_with_all_it_carries() {
 
     // Between cells, half in and half out counts.
     let half = json!({"stock": {"move": [0, 0.5, 0]}});
-    let half = session.parts(Some(&half)).unwrap();
+    let half = session.parts(Some(&half), None).unwrap();
     assert_eq!(half.overlaps[0].cells, 3 * 4);
-    let error = session.parts(Some(&json!("fold"))).unwrap_err();
+    let error = session.parts(Some(&json!("fold")), None).unwrap_err();
     assert!(error.message.contains("folded"));
-    assert!(session.parts(Some(&json!({"stock": {"spin": 1}}))).is_err());
+    assert!(
+        session
+            .parts(Some(&json!({"stock": {"spin": 1}})), None)
+            .is_err()
+    );
 }
 
 fn picture(session: &Session, view: Shot, look: &Look) -> Image {
@@ -344,8 +348,7 @@ fn picture(session: &Session, view: Shot, look: &Look) -> Image {
         size: Some(300),
         ..PictureRequest::default()
     };
-    let options = request.options().unwrap();
-    session.capture(&options, look).unwrap().picture.image
+    session.capture(&request, look).unwrap().picture.image
 }
 
 #[test]
@@ -381,7 +384,7 @@ fn parts_can_be_shown_alone_or_left_out() {
     };
     let one = picture(&session, Shot::Sheet, &only);
     assert!(one == picture(&session, Shot::Sheet, &without));
-    let options = PictureRequest::default().options().unwrap();
+    let options = PictureRequest::default();
     let both = Look {
         hide: named(&["light"]),
         ..only

@@ -1,6 +1,7 @@
 //! Files for the game.
 
 mod bundle;
+mod clips;
 mod points;
 mod rig;
 mod vox;
