@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/voxed-core", "crates/voxed-cli", "src-tauri"]
+members = ["crates/voxed-core", "crates/voxed-mcp", "crates/voxed-cli", "src-tauri"]
 # Plain `cargo test` and `cargo run` leave the window out, so they need no GTK or WebKit.
-default-members = ["crates/voxed-core", "crates/voxed-cli"]
+default-members = ["crates/voxed-core", "crates/voxed-mcp", "crates/voxed-cli"]
 
 [workspace.package]
 # One version for everything: changing it on `main` is what makes a release.
@@ -13,6 +13,7 @@ publish = false
 
 [workspace.dependencies]
 voxed-core = { path = "crates/voxed-core" }
+voxed-mcp = { path = "crates/voxed-mcp" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -6,6 +6,7 @@ use std::fs;
 
 use common::{everything, operations};
 use serde_json::json;
+use voxed_core::editor::Author;
 use voxed_core::error::Kind;
 use voxed_core::files::{from_text, to_text};
 use voxed_core::session::Session;
@@ -59,7 +60,7 @@ fn session(folder: &std::path::Path) -> Session {
     let mut session = Session::new(folder).unwrap();
     session.create("a.voxed.json", None, false, false).unwrap();
     let paint = json!([{"op": "paint_voxels", "color": "rust", "cells": [[0, 0, 0]]}]);
-    session.apply(&operations(paint)).unwrap();
+    session.apply(Author::Person, &operations(paint)).unwrap();
     session
 }
 
@@ -84,9 +85,9 @@ fn unsaved_and_foreign_changes_are_not_lost_quietly() {
 
     // Undoing past a save is a change too.
     let paint = json!([{"op": "paint_voxels", "color": "rust", "cells": [[1, 0, 0]]}]);
-    session.apply(&operations(paint)).unwrap();
+    session.apply(Author::Person, &operations(paint)).unwrap();
     session.save(None, false).unwrap();
-    session.undo(1).unwrap();
+    session.undo(Author::Person, 1).unwrap();
     conflict(session.open("a.voxed.json", false));
 }
 
@@ -177,7 +178,7 @@ fn points_are_exported_in_the_files_own_cells() {
         {"op": "paint_voxels", "color": "rust", "cells": [[-4, 0, -2]]},
         {"op": "set_point", "name": "grip", "position": [0.5, 0, 1]}
     ]);
-    session.apply(&operations(grow)).unwrap();
+    session.apply(Author::Person, &operations(grow)).unwrap();
     session.export_vox("a.vox").unwrap();
     let read = || -> serde_json::Value {
         serde_json::from_slice(&fs::read(folder.path().join("a.points.json")).unwrap()).unwrap()
@@ -187,7 +188,7 @@ fn points_are_exported_in_the_files_own_cells() {
         json!({"model": "a.vox", "size": [5, 1, 3], "points": {"grip": [4.5, 0, 3]}})
     );
     let remove = json!([{"op": "remove_point", "name": "grip"}]);
-    session.apply(&operations(remove)).unwrap();
+    session.apply(Author::Person, &operations(remove)).unwrap();
     session.export_vox("a.vox").unwrap();
     assert_eq!(read()["points"], json!({}));
 }
@@ -201,12 +202,15 @@ fn an_untitled_project_gets_its_file_when_saved() {
     assert!(session.describe().unwrap().file.is_none());
     assert_eq!(session.save(None, false).unwrap_err().kind, Kind::Conflict);
     let add = json!([{ "op": "add_shape", "kind": "box", "color": "steel", "at": [0, 0, 0], "size": [1, 1, 1] }]);
-    session.apply(&operations(add)).unwrap();
+    session.apply(Author::Person, &operations(add)).unwrap();
     session.save_in(chosen.path(), "b.voxed.json").unwrap();
     assert_eq!(session.describe().unwrap().name, "b");
-    session.undo(1).unwrap();
+    session.undo(Author::Person, 1).unwrap();
     assert_eq!(session.describe().unwrap().name, "b");
-    assert_eq!(session.folder(), chosen.path().canonicalize().unwrap());
+    assert_eq!(
+        session.folder().unwrap(),
+        chosen.path().canonicalize().unwrap()
+    );
     session.save(None, false).unwrap();
     assert!(chosen.path().join("b.voxed.json").exists());
     // A folder that cannot be used leaves everything as it was.
@@ -216,4 +220,40 @@ fn an_untitled_project_gets_its_file_when_saved() {
             .is_err()
     );
     session.save(None, false).unwrap();
+}
+
+#[test]
+fn a_project_without_a_folder_can_be_edited_but_not_written() {
+    let chosen = tempfile::tempdir().unwrap();
+    let mut session = Session::without_folder().unwrap();
+    assert!(session.folder().is_none());
+    let add = json!([{ "op": "add_shape", "kind": "box", "color": "steel", "at": [0, 0, 0], "size": [1, 1, 1] }]);
+    session.apply(Author::Agent, &operations(add)).unwrap();
+    assert!(session.save(Some("a.voxed.json"), false).is_err());
+    assert!(session.open("a.voxed.json", true).is_err());
+    assert!(session.create("a.voxed.json", None, true, true).is_err());
+    assert!(session.export_vox("a.vox").is_err());
+    session.save_in(chosen.path(), "a.voxed.json").unwrap();
+    session.export_vox("a.vox").unwrap();
+}
+
+#[test]
+fn saving_during_a_drag_leaves_the_drag_out() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut session = Session::new(folder.path()).unwrap();
+    session.create("a.voxed.json", None, false, false).unwrap();
+    let add = json!([{ "op": "add_shape", "id": "box", "kind": "box", "color": "steel", "at": [0, 0, 0], "size": [1, 1, 1] }]);
+    session.apply(Author::Person, &operations(add)).unwrap();
+    let drag = json!([{ "op": "edit_shape", "id": "box", "move_by": [3, 0, 0] }]);
+    session.try_out(&operations(drag)).unwrap();
+    session.save(None, false).unwrap();
+    let text = std::fs::read_to_string(folder.path().join("a.voxed.json")).unwrap();
+    assert_eq!(
+        from_text(&text).unwrap().shape("box").unwrap().bounds().min[0],
+        0
+    );
+    // The drag is still work to lose.
+    assert!(session.has_unsaved_changes());
+    session.finish_trial(true).unwrap();
+    assert!(session.describe().unwrap().unsaved_changes);
 }

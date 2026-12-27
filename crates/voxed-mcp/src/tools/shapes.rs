@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 use voxed_core::operations::{Operation, RemoveShape, ReorderShape};
 use voxed_core::shapes::{ShapePatch, ShapeSpec};
 
-use crate::mcp::parameters::Parameters;
-use crate::mcp::server::{VoxedMcp, failure};
+use crate::parameters::Parameters;
+use crate::server::{VoxedMcp, failure};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -20,32 +20,32 @@ struct Batch {
     operations: Vec<Value>,
 }
 
-#[tool_router(router = shape_tools, vis = "pub(in crate::mcp)")]
+#[tool_router(router = shape_tools, vis = "pub(crate)")]
 impl VoxedMcp {
     #[tool(
         description = "Add a shape at the end of the list, so on top of the others. mode: add, cut or recolor. Which fields apply depends on kind: box, sphere: at, size. cylinder: at, size, axis. cone: at, size, direction. wedge: at, size, direction, flat. line: from, to, section, thickness (section box makes a slanted bar with flat sides). voxels: cells. Any shape may have mirror and repeat. Returns how many voxels it changed and the model's new size."
     )]
     fn add_shape(&self, Parameters(spec): Parameters<ShapeSpec>) -> CallToolResult {
-        self.operate(&[Operation::AddShape(spec)])
+        self.operate("add_shape", &[Operation::AddShape(spec)])
     }
 
     #[tool(
         description = "Change a shape: only the fields given change, so making a barrel longer is one new size. move_by moves it, new_id renames it, mirror {} turns mirroring off."
     )]
     fn edit_shape(&self, Parameters(patch): Parameters<ShapePatch>) -> CallToolResult {
-        self.operate(&[Operation::EditShape(patch)])
+        self.operate("edit_shape", &[Operation::EditShape(patch)])
     }
 
     #[tool(description = "Remove a shape. undo brings it back.")]
     fn remove_shape(&self, Parameters(remove): Parameters<RemoveShape>) -> CallToolResult {
-        self.operate(&[Operation::RemoveShape(remove)])
+        self.operate("remove_shape", &[Operation::RemoveShape(remove)])
     }
 
     #[tool(
         description = "Move a shape in the list, which decides what covers what: later shapes win. Give exactly one of position (0 is applied first), before and after."
     )]
     fn reorder_shape(&self, Parameters(reorder): Parameters<ReorderShape>) -> CallToolResult {
-        self.operate(&[Operation::ReorderShape(reorder)])
+        self.operate("reorder_shape", &[Operation::ReorderShape(reorder)])
     }
 
     #[tool(
@@ -61,7 +61,7 @@ impl VoxedMcp {
     )]
     fn batch(&self, Parameters(batch): Parameters<Batch>) -> CallToolResult {
         match Operation::read_all(batch.operations) {
-            Ok(operations) => self.operate(&operations),
+            Ok(operations) => self.operate("batch", &operations),
             Err(error) => failure(&error),
         }
     }

@@ -11,8 +11,8 @@ use voxed_core::Result;
 use voxed_core::render::{PictureRequest, Shot};
 use voxed_core::session::Session;
 
-use crate::mcp::parameters::Parameters;
-use crate::mcp::server::{VoxedMcp, failure};
+use crate::parameters::Parameters;
+use crate::server::{VoxedMcp, failure};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -67,13 +67,14 @@ impl Capture {
     }
 }
 
-#[tool_router(router = picture_tools, vis = "pub(in crate::mcp)")]
+#[tool_router(router = picture_tools, vis = "pub(crate)")]
 impl VoxedMcp {
     #[tool(
         description = "Take a picture of the model and return it as an image, with the axes and coordinate ranges drawn on. There is no perspective, so sizes can be compared. Look after every few changes."
     )]
     fn capture(&self, Parameters(args): Parameters<Capture>) -> CallToolResult {
-        self.with_session(|session| args.take(session))
+        self.shared()
+            .with(|session| args.take(session))
             .unwrap_or_else(|error| failure(&error))
     }
 }

@@ -1,0 +1,50 @@
+[package]
+name = "voxed-mcp"
+description = "VoxEd's MCP tools, served over stdio or, by the open window, over local HTTP"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+stdio = ["dep:tokio", "rmcp/transport-io"]
+http = [
+  "dep:getrandom",
+  "dep:http-body-util",
+  "dep:hyper",
+  "dep:hyper-util",
+  "dep:subtle",
+  "dep:tokio",
+  "dep:tokio-util",
+  "rmcp/transport-streamable-http-server",
+  "tokio/macros",
+  "tokio/net",
+  "tokio/sync",
+  "tokio/time",
+]
+
+[dependencies]
+voxed-core = { workspace = true }
+base64 = "0.23"
+getrandom = { version = "0.4", optional = true }
+http-body-util = { version = "0.1", optional = true }
+hyper = { version = "1", features = ["http1", "server"], optional = true }
+hyper-util = { version = "0.1", features = ["tokio"], optional = true }
+rmcp = { version = "3.8.0", features = ["server", "macros"] }
+schemars = "1.2.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+subtle = { version = "2.6", optional = true }
+tokio = { version = "1", features = ["rt"], optional = true }
+tokio-util = { version = "0.7", optional = true }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[[test]]
+name = "http"
+required-features = ["http"]

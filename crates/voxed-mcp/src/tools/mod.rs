@@ -1,5 +1,5 @@
 //! The tools, grouped as in the editor's design. They only translate: the work is done by
-//! `voxed_core`, which the window will share.
+//! `voxed_core`, which the window shares.
 
 mod colors;
 mod export;

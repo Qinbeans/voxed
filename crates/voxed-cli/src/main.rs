@@ -5,7 +5,6 @@
 
 mod cli;
 mod commands;
-mod mcp;
 
 use std::process::ExitCode;
 
