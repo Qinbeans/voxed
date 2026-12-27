@@ -115,6 +115,17 @@ pub struct ShapeSpec {
     pub cells: Option<Vec<Cell>>,
 }
 
+/// More, or less, of a shape on one side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
+pub struct Grow {
+    /// The side that moves.
+    pub side: Direction,
+    /// How many voxels outwards; negative is inwards.
+    pub by: i32,
+}
+
 /// Changes to a shape: only the fields given change.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -153,6 +164,9 @@ pub struct ShapePatch {
     pub repeat: Option<Repeat>,
     /// Voxels: every cell, replacing the old ones.
     pub cells: Option<Vec<Cell>>,
+    /// Make it longer on one side only, for example {"side": "+y", "by": 2}. Negative shortens.
+    /// Not for lines and voxels.
+    pub grow: Option<Grow>,
     /// Move the shape by [x, y, z], after the other changes. Mirror planes stay put.
     pub move_by: Option<Cell>,
 }
@@ -370,6 +384,7 @@ impl ShapePatch {
             mirror: None,
             repeat: None,
             cells: None,
+            grow: None,
             move_by: None,
         }
     }
@@ -407,12 +422,16 @@ impl ShapePatch {
         spec.repeat = self.repeat.unwrap_or(spec.repeat);
 
         let mut changed = Shape::try_from(spec)?;
-        if let Some(offset) = self.move_by {
-            changed.geometry.move_by(offset);
-            changed
-                .check()
-                .map_err(|error| error.within(format!("shape {:?}", self.id)))?;
-        }
+        let mut place = || {
+            if let Some(Grow { side, by }) = self.grow {
+                changed.geometry.grow(side, by)?;
+            }
+            if let Some(offset) = self.move_by {
+                changed.geometry.move_by(offset);
+            }
+            changed.check()
+        };
+        place().map_err(|error| error.within(format!("shape {:?}", self.id)))?;
         Ok(changed)
     }
 }

@@ -191,3 +191,24 @@ fn points_are_exported_in_the_files_own_cells() {
     session.export_vox("a.vox").unwrap();
     assert_eq!(read()["points"], json!({}));
 }
+
+#[test]
+fn an_untitled_project_gets_its_file_when_saved() {
+    let folder = tempfile::tempdir().unwrap();
+    let chosen = tempfile::tempdir().unwrap();
+    let mut session = Session::new(folder.path()).unwrap();
+    session.create_untitled(false).unwrap();
+    assert!(session.describe().unwrap().file.is_none());
+    assert_eq!(session.save(None, false).unwrap_err().kind, Kind::Conflict);
+    session.save_in(chosen.path(), "b.voxed.json").unwrap();
+    assert_eq!(session.folder(), chosen.path().canonicalize().unwrap());
+    session.save(None, false).unwrap();
+    assert!(chosen.path().join("b.voxed.json").exists());
+    // A folder that cannot be used leaves everything as it was.
+    assert!(
+        session
+            .save_in(&folder.path().join("missing"), "c.voxed.json")
+            .is_err()
+    );
+    session.save(None, false).unwrap();
+}

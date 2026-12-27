@@ -135,6 +135,29 @@ impl Geometry {
         }
     }
 
+    /// Make a shape that has a size longer on one side, or shorter with a negative `by`. The
+    /// opposite side stays where it is.
+    pub fn grow(&mut self, side: Direction, by: i32) -> Result<()> {
+        let block = match self {
+            Self::Box(block) | Self::Sphere(block) => block,
+            Self::Cylinder { block, .. } | Self::Cone { block, .. } | Self::Wedge { block, .. } => {
+                block
+            }
+            Self::Line { .. } | Self::Voxels { .. } => {
+                return Err(Error::invalid(
+                    "grow is only for shapes with a size: change from, to and thickness of a \
+                     line, and cells of voxels",
+                ));
+            }
+        };
+        let axis = side.axis();
+        block.size[axis] = block.size[axis].saturating_add(by);
+        if !side.is_positive() {
+            block.at[axis] = block.at[axis].saturating_sub(by);
+        }
+        Ok(())
+    }
+
     pub fn move_by(&mut self, offset: Cell) {
         let shift = |cell: &mut Cell| {
             for (value, by) in cell.iter_mut().zip(offset) {

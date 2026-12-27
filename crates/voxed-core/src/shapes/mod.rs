@@ -15,7 +15,7 @@ pub use mirror::{Mirror, Reflection};
 pub use repeat::Repeat;
 pub use section::{Section, Thickness};
 pub use shape::{Mode, Shape};
-pub use spec::{Kind, ShapePatch, ShapeSpec};
+pub use spec::{Grow, Kind, ShapePatch, ShapeSpec};
 
 /// A cell, or a whole-voxel offset.
 pub type Cell = [i32; 3];

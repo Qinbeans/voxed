@@ -28,7 +28,8 @@ pub struct Session {
 
 struct Open {
     editor: Editor,
-    path: PathBuf,
+    /// `None` until an untitled project is saved.
+    path: Option<PathBuf>,
     /// The file as last read or written here, to notice when somebody else changes it.
     on_disk: Option<String>,
 }
@@ -107,8 +108,19 @@ impl Session {
         let stem = file_name.trim_end_matches(PROJECT_EXTENSION);
         self.open = Some(Open {
             editor: Editor::new(Project::new(name.unwrap_or(stem))?)?,
-            path,
+            path: Some(path),
             on_disk,
+        });
+        Ok(())
+    }
+
+    /// Start an empty project that has no file yet. Saving it needs a file name.
+    pub fn create_untitled(&mut self, discard: bool) -> Result<()> {
+        self.refuse_unsaved(discard)?;
+        self.open = Some(Open {
+            editor: Editor::new(Project::new("untitled")?)?,
+            path: None,
+            on_disk: None,
         });
         Ok(())
     }
@@ -120,7 +132,7 @@ impl Session {
         let project = from_text(&text).map_err(|error| error.within(path.display()))?;
         self.open = Some(Open {
             editor: Editor::opened(project)?,
-            path,
+            path: Some(path),
             on_disk: Some(text),
         });
         Ok(())
@@ -129,11 +141,20 @@ impl Session {
     /// Write the project, to a new file if one is given, which it then belongs to.
     pub fn save(&mut self, file: Option<&str>, overwrite: bool) -> Result<Written> {
         let (workspace, open) = self.parts()?;
+        open.editor.finish_trial(true);
         let (path, expected) = match file {
-            None => (open.path.clone(), open.on_disk.as_ref()),
+            None => {
+                let path = open.path.clone().ok_or_else(|| {
+                    Error::conflict("the project has no file yet: save it under a file name")
+                })?;
+                (path, open.on_disk.as_ref())
+            }
             Some(file) => {
                 let path = workspace.resolve(file, PROJECT_EXTENSION)?;
-                let expected = open.on_disk.as_ref().filter(|_| path == open.path);
+                let expected = open
+                    .on_disk
+                    .as_ref()
+                    .filter(|_| open.path.as_ref() == Some(&path));
                 (path, expected)
             }
         };
@@ -153,15 +174,43 @@ impl Session {
             file: workspace.absolute(&path),
             replaced,
         };
-        open.path = path;
+        open.path = Some(path);
         open.on_disk = Some(text);
         open.editor.mark_saved();
         Ok(written)
     }
 
+    /// Save in another folder, for a person who chose one. The session moves there with the
+    /// project.
+    pub fn save_in(&mut self, folder: &Path, file: &str) -> Result<Written> {
+        let workspace = Workspace::open(folder)?;
+        workspace.resolve(file, PROJECT_EXTENSION)?;
+        let old = std::mem::replace(&mut self.workspace, workspace);
+        // The person has already agreed to replace a file that is there.
+        let written = self.save(Some(file), true);
+        if written.is_err() {
+            self.workspace = old;
+        }
+        written
+    }
+
+    pub fn editor(&self) -> Result<&Editor> {
+        Ok(&self.current()?.editor)
+    }
+
+    /// See [`Editor::try_out`].
+    pub fn try_out(&mut self, operations: &[Operation]) -> Result<()> {
+        self.parts()?.1.editor.try_out(operations)
+    }
+
+    pub fn finish_trial(&mut self, keep: bool) -> Result<()> {
+        self.parts()?.1.editor.finish_trial(keep);
+        Ok(())
+    }
+
     pub fn describe(&self) -> Result<ProjectSummary> {
         let open = self.current()?;
-        let file = self.workspace.absolute(&open.path);
+        let file = open.path.as_ref().map(|path| self.workspace.absolute(path));
         Ok(summary::project(&open.editor, file))
     }
 
@@ -273,7 +322,10 @@ impl Session {
         }
         Err(Error::conflict(format!(
             "{} has unsaved changes: use save_project first, or discard: true to lose them",
-            open.path.display()
+            open.path
+                .as_deref()
+                .unwrap_or(Path::new("the project"))
+                .display()
         )))
     }
 }

@@ -22,6 +22,18 @@ pub struct Quad {
     pub light: [u8; 4],
 }
 
+impl Quad {
+    /// Corners of its two triangles, cut along the diagonal that bends the shading the least.
+    pub fn triangles(&self) -> [[usize; 3]; 2] {
+        let [a, b, c, d] = self.light;
+        if a + c >= b + d {
+            [[0, 1, 2], [0, 2, 3]]
+        } else {
+            [[1, 2, 3], [1, 3, 0]]
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mesh {
     pub quads: Vec<Quad>,

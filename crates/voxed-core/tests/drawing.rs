@@ -10,7 +10,7 @@ use std::path::Path;
 use common::{everything, model};
 use serde_json::json;
 use voxed_core::editor::Editor;
-use voxed_core::mesh::mesh;
+use voxed_core::mesh::{mesh, to_buffers};
 use voxed_core::render::{Image, PictureRequest, Shot, picture};
 
 #[test]
@@ -216,4 +216,23 @@ fn picture_settings_are_checked() {
         yaw: Some(1.0),
         ..request()
     });
+}
+
+#[test]
+fn buffers_have_the_promised_layout() {
+    let editor = model(json!([
+        {"op": "add_shape", "kind": "box", "color": "hazard-yellow", "at": [2, 3, 4], "size": [1, 1, 1]}
+    ]));
+    let bytes = to_buffers(
+        &mesh(&editor.built().grid).unwrap(),
+        &editor.project().palette,
+    );
+    let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    assert_eq!((word(0), word(4)), (24, 36));
+    assert_eq!(bytes.len(), 8 + 24 * 16 + 36 * 4);
+    // The first face looks towards +x, so it lies at x = 3.
+    assert_eq!(f32::from_bits(word(8)), 3.0);
+    // The top, in full light, has the palette's own colour.
+    assert_eq!(bytes[8 + 24 * 12 + 16 * 4..][..4], [0xd9, 0xa4, 0x1a, 255]);
+    assert!((0..36).all(|i| word(8 + 24 * 16 + i * 4) < 24));
 }
