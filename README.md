@@ -6,8 +6,8 @@ A model is a list of shapes (boxes, spheres, lines and so on) that add, cut or r
 Backup, a PS1-looking horror game, and exports the `.vox` files that game loads.
 
 **What works today:** a window for people, an MCP server for agents, and a few commands. All three
-make the same changes through the same code. There are no parts, joints or animation yet, and the
-window and the server do not share an open project yet: save in one, then open in the other.
+make the same changes through the same code, and an agent can work on the project you have open in
+the window while you watch. There are no parts, joints or animation yet.
 
 ![A pistol in the VoxEd window](docs/window.png)
 
@@ -35,7 +35,25 @@ target/release/voxed-app crate.voxed.json
 - Drag to turn the view, right-drag to shift it, scroll to zoom.
 - Ctrl+Z, Ctrl+Shift+Z, Ctrl+S, Ctrl+O, Ctrl+N, and Delete do what you expect.
 
-## Use it from an agent
+## Watch an agent work
+
+Press **Agents** in the window, switch it on, and copy the Claude Code command (or the same as
+JSON, for other programs). An agent with those settings works on the project you have open: each
+change shows at once, marked in green, and a batch is played back step by step.
+
+- **You both edit.** Only what each of you changes is changed; on the same setting, the last one
+  wins. What you are dragging or typing stays yours while the agent works.
+- **Undo is shared.** You can undo anything. The agent can undo only its own changes, back to the
+  last one of yours, and cannot redo what you undid.
+- **Your work is safe.** The agent cannot open or start another project while this one has unsaved
+  changes. It reads and writes files only in the project's folder, so save a new project once
+  before it can do either.
+- **Only agents you allow.** The server is off until you switch it on, listens on `127.0.0.1`
+  only, and wants a token with every request. It refuses web pages. **New token** shuts out
+  everybody who has the old one. The choice and the token are kept in `agents.json` in the app's
+  configuration folder, readable by you alone.
+
+## Use it from an agent without the window
 
 `voxed mcp` speaks the Model Context Protocol over stdio. It reads and writes only inside the
 folder given as `--root`. For Claude Code, run this in this repository:
@@ -72,8 +90,9 @@ pnpm lint && pnpm check && pnpm test
 Without `--workspace`, cargo leaves out the window and needs none of Tauri's system packages.
 
 - `crates/voxed-core`: shapes, operations, undo, files, meshing, drawing and export.
-- `crates/voxed-cli`: the `voxed` command and its MCP server.
-- `src-tauri`: the window's Rust side, which passes requests on to the core.
+- `crates/voxed-mcp`: the MCP tools, served over stdio or, by the window, over HTTP.
+- `crates/voxed-cli`: the `voxed` command.
+- `src-tauri`: the window's Rust side, which passes requests on to the core and lets agents join.
 - `src`: what the window shows, in Svelte and three.js. It edits nothing itself.
 
 Drawing is compared with the pictures in `crates/voxed-core/tests/pictures`. After changing it on
