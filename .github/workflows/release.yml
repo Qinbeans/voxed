@@ -60,13 +60,14 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: cargo build --release --locked -p voxed-cli
-      - run: pnpm tauri build --bundles deb,appimage -- --locked
+      - run: pnpm tauri build --bundles deb,rpm,appimage -- --locked
       - name: Collect the files
         run: |
           test "$(target/release/voxed --version)" = "voxed $VERSION"
           mkdir dist
           tar -C target/release -czf "dist/voxed_${VERSION}_linux_x86_64.tar.gz" voxed
           cp "target/release/bundle/deb/VoxEd_${VERSION}_amd64.deb" dist/
+          cp "target/release/bundle/rpm/VoxEd-${VERSION}-1.x86_64.rpm" dist/
           cp "target/release/bundle/appimage/VoxEd_${VERSION}_amd64.AppImage" dist/
           cd dist
           sha256sum -- * >../SHA256SUMS

@@ -19,8 +19,9 @@ You need Linux, [Rust](https://rustup.rs) 1.95 or newer, and for the window
 [Tauri's system packages](https://v2.tauri.app/start/prerequisites/#linux).
 
 Each [release](https://github.com/Qinbeans/VoxEd/releases) has the command line, the window as an
-AppImage and a `.deb`, and their `SHA256SUMS`. They are built on Ubuntu 24.04, so they need a
-system at least as new. To build from source:
+AppImage, an `.rpm` and a `.deb`, and their `SHA256SUMS`. They are built on Ubuntu 24.04, so they need
+a system at least as new. On Fedora, `sudo dnf install ./VoxEd-*.x86_64.rpm` in the folder with the
+download installs the window. To build from source:
 
 ```sh
 cargo build --release              # the command line and MCP server: target/release/voxed
