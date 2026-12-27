@@ -15,7 +15,7 @@ name = "voxed"
 path = "src/main.rs"
 
 [dependencies]
-voxed-core = { path = "../voxed-core" }
+voxed-core = { workspace = true }
 base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
 rmcp = { version = "3.8.0", features = ["server", "transport-io", "macros"] }

@@ -1,0 +1,29 @@
+[package]
+# `voxed` is the command line's binary.
+name = "voxed-app"
+description = "VoxEd's window"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "voxed_app"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+voxed-core = { workspace = true }
+log = "0.4.34"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2.8.4"
+tauri-plugin-log = "2.10.1"
+
+[dev-dependencies]
+tempfile = "3.27.0"
