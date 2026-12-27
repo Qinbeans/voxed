@@ -75,6 +75,20 @@ claude mcp add voxed -- "$PWD/target/release/voxed" mcp --root /path/to/your/mod
 The agent can then create a project, add and edit shapes, look at pictures of the result, undo,
 save, and export.
 
+## Weathering
+
+A shape that adds or recolours may have `weather`, which mixes a few palette colours over it:
+
+```json
+{ "weather": { "colors": ["rust", "rust-dark"], "amount": 0.2, "seed": 3, "grain": 2 } }
+```
+
+`amount` is the share of cells that change (default 0.25), and `grain` the side of the patches in
+voxels (default 1). The same seed gives the same pattern every time. The pattern belongs to the
+place: shapes with the same settings match where they meet, and a shape that is moved gets other
+cells. Fine grain costs many triangles, which `check` shows. Agents give it to `add_shape` and
+`edit_shape`, where `{}` takes it off; the window keeps it but cannot change it yet.
+
 ## Check a model
 
 `check`, as a tool and a command, tells what is easy to miss in a picture:

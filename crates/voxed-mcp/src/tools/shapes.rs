@@ -30,7 +30,7 @@ struct ListShapes {
 #[tool_router(router = shape_tools, vis = "pub(crate)")]
 impl VoxedMcp {
     #[tool(
-        description = "Add a shape at the end of its part's list, so on top of the others there. mode: add, cut or recolor. Which fields apply depends on kind: box, sphere: at, size. cylinder: at, size, axis. cone: at, size, direction. wedge: at, size, direction, flat. line: from, to, section, thickness (section box makes a slanted bar with flat sides). voxels: cells. Any shape may have mirror and repeat. Returns how many voxels it changed and the model's new size."
+        description = "Add a shape at the end of its part's list, so on top of the others there. mode: add, cut or recolor. Which fields apply depends on kind: box, sphere: at, size. cylinder: at, size, axis. cone: at, size, direction. wedge: at, size, direction, flat. line: from, to, section, thickness (section box makes a slanted bar with flat sides). voxels: cells. Any shape may have mirror and repeat, and weather to mix a few colours over it, the same every time for the same seed. Returns how many voxels it changed and the model's new size."
     )]
     fn add_shape(&self, Parameters(spec): Parameters<ShapeSpec>) -> CallToolResult {
         self.operate("add_shape", [Operation::AddShape(spec)])

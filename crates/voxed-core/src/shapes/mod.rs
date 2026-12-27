@@ -10,6 +10,7 @@ mod section;
 mod shape;
 mod spec;
 mod split;
+mod weather;
 
 pub use directions::{Axis, Direction};
 pub use geometry::{Block, Geometry};
@@ -19,6 +20,7 @@ pub use repeat::Repeat;
 pub use section::{Section, Thickness};
 pub use shape::{Mode, Shape};
 pub use spec::{Grow, Kind, ShapePatch, ShapeSpec};
+pub use weather::Weather;
 
 /// A cell, or a whole-voxel offset.
 pub type Cell = [i32; 3];

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::shapes::free_id;
 use crate::document::Project;
 use crate::error::{Error, Result};
-use crate::shapes::{Cell, Geometry, Mirror, Mode, Repeat, Shape};
+use crate::shapes::{Cell, Geometry, Mirror, Mode, Repeat, Shape, Weather};
 
 /// What painting does to a cell.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -85,12 +85,14 @@ fn stroke(
             && last.color.as_ref() == color
             && last.mirror.is_none()
             && last.repeat.is_none()
+            && last.weather.is_none()
     });
     if !joins {
         shapes.push(Shape {
             id,
             mode,
             color: color.cloned(),
+            weather: Weather::default(),
             mirror: Mirror::default(),
             repeat: Repeat::default(),
             geometry: Geometry::Voxels { cells: Vec::new() },

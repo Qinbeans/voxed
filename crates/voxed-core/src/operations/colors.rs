@@ -37,7 +37,7 @@ pub fn set(project: &mut Project, set: &SetPalette) -> Result<()> {
     if set.replace {
         let keeps = |name: &str| set.colors.iter().any(|color| color.name == name);
         let used = project.shapes().filter_map(|shape| {
-            let color = shape.color.as_deref().filter(|color| !keeps(color))?;
+            let color = shape.colors().find(|color| !keeps(color))?;
             Some(format!("{color:?} (shape {:?})", shape.id))
         });
         let lost: Vec<String> = used.collect();
@@ -75,8 +75,8 @@ pub fn edit(project: &mut Project, edit: &EditColor) -> Result<()> {
     if let Some(new_name) = &edit.new_name {
         project.palette.colors[position].name.clone_from(new_name);
         for shape in project.shapes_mut() {
-            if shape.color.as_ref() == Some(&edit.name) {
-                shape.color = Some(new_name.clone());
+            for color in shape.colors_mut().filter(|color| **color == edit.name) {
+                color.clone_from(new_name);
             }
         }
     }
