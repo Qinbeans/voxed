@@ -1,13 +1,13 @@
 //! `NAME.rig.json`: how the parts in `.vox` files fit together.
 //!
 //! It loads in Dungeon and Friends' `characters/manifest.rs` as it is, which reads `name` and
-//! each part's `name`, `model`, `joint`, `attach` and `parent`. `mount`, `points` and `poses`
-//! are there for Backup. The README describes the format for whoever writes a reader.
+//! each part's `name`, `model`, `joint`, `attach` and `parent`. `mount`, `points`, `turns` and
+//! `poses` are there for Backup. The README describes the format for whoever writes a reader.
 
 use serde_json::{Map, Value, json};
 
 use super::VoxModel;
-use super::points::{by_name, numbers, points_in, position_in};
+use super::points::{by_name, numbers, points_in, position_in, turns};
 use crate::document::{Part, Pose, Project};
 use crate::files::json_text;
 
@@ -53,18 +53,21 @@ fn entry(project: &Project, one: &Written, written: &[Written]) -> Value {
     if let Some(parent) = parent {
         entry["parent"] = json!(parent.part.name);
     }
-    let seat = part.on.as_ref().zip(project.seat(part));
-    let seat = seat.map(|(seat, (_, position))| (&seat.point, position));
-    let mount = seat.or_else(|| {
-        let mount = part.mount.as_ref()?;
-        Some((&mount.point, mount.position))
-    });
-    if let Some((point, position)) = mount {
+    let seat = part.on.as_ref().map(|seat| &seat.point);
+    let point = seat.or_else(|| part.mount.as_ref().map(|mount| &mount.point));
+    if let Some((point, (position, turn))) = point.zip(project.anchor(part)) {
         let position = numbers(position_in(&one.model, position));
         entry["mount"] = json!({"point": point, "position": position});
+        if turn != 0 {
+            entry["mount"]["turn"] = json!(turn);
+        }
     }
     if !part.points.is_empty() {
         entry["points"] = Value::Object(by_name(&points_in(&one.model, &part.points)));
+    }
+    let turns = turns(&part.points);
+    if !turns.is_empty() {
+        entry["turns"] = Value::Object(turns);
     }
     entry
 }

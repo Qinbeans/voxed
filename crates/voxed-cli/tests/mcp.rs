@@ -234,7 +234,7 @@ fn an_agent_divides_a_model_and_folds_it() {
         "set_pose",
         json!({"name": "folded", "parts": {"stock": {"turn": [0, 0, 180]}}}),
     );
-    let folded = server.ok("list_parts", json!({"pose": "folded"}));
+    let folded = server.ok("list_parts", json!({"pose": "folded", "details": true}));
     assert_eq!(folded["size"], json!([6, 12, 4]));
     assert_eq!(folded["overlaps"], json!([]));
     let error = server.error("list_parts", json!({"pose": 3}));
@@ -279,6 +279,7 @@ fn the_tools_are_the_ones_promised() {
             "edit_part",
             "edit_shape",
             "erase_voxels",
+            "exchange_part",
             "export",
             "list_parts",
             "list_shapes",
@@ -291,6 +292,7 @@ fn the_tools_are_the_ones_promised() {
             "remove_pose",
             "remove_shape",
             "reorder_shape",
+            "save_part",
             "save_project",
             "set_palette",
             "set_point",

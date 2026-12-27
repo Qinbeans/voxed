@@ -33,7 +33,8 @@ const REST: &str = "\
 Give each shape an id you will remember; call capture often and look at the picture; correct \
 with edit_shape rather than starting again. Colors are palette names: describe_project lists \
 them. Name the places the game needs, such as a grip or a muzzle, with set_point. A model whose \
-pieces move or are swapped has parts: name the point a piece sits on, then add_part. Work is only \
+pieces move or are swapped has parts: name the point a piece sits on, then add_part. \
+save_part puts one in a file of its own, and exchange_part swaps another in. Work is only \
 kept by save_project; export writes the .vox for the game. File paths are relative to the \
 project's folder.";
 
@@ -76,9 +77,24 @@ impl VoxedMcp {
         self.report(self.shared.by_agent(tool, &[], work))
     }
 
-    pub fn operate(&self, tool: &'static str, operations: &[Operation]) -> CallToolResult {
-        let work = |session: &mut Session| session.apply(Author::Agent, operations);
-        self.report(self.shared.by_agent(tool, operations, work))
+    pub fn operate<const N: usize>(
+        &self,
+        tool: &'static str,
+        operations: [Operation; N],
+    ) -> CallToolResult {
+        self.operate_all(tool, operations.into())
+    }
+
+    pub fn operate_all(
+        &self,
+        tool: &'static str,
+        mut operations: Vec<Operation>,
+    ) -> CallToolResult {
+        let loaded = self.shared.with(|session| session.load(&mut operations));
+        self.report(loaded.and_then(|()| {
+            let work = |session: &mut Session| session.apply(Author::Agent, &operations);
+            self.shared.by_agent(tool, &operations, work)
+        }))
     }
 
     /// Open another project. `work` is told whether it may discard unsaved changes.

@@ -3,6 +3,7 @@
 use super::sin_cos;
 use crate::document::{Pose, Position, Project, Stand};
 use crate::error::Result;
+use crate::shapes;
 use crate::voxels::Bounds;
 
 /// Takes a position as modelled to where it is in the pose.
@@ -92,6 +93,41 @@ pub fn placements(project: &Project, pose: &Pose) -> Result<Vec<Placement>> {
         };
     }
     Ok(placed)
+}
+
+/// The same stand for a part that was turned by quarters around the y axis itself.
+pub fn turned(stand: &Stand, quarters: u8) -> Stand {
+    if quarters.is_multiple_of(4) {
+        return *stand;
+    }
+    let one_axis = stand.turn.iter().filter(|n| **n != 0.0).count() <= 1;
+    let turn = if one_axis {
+        shapes::turn(quarters, stand.turn)
+    } else {
+        // Around several axes in the same order, the angles have to be worked out again.
+        let quarter = about(1, f64::from(quarters) * 90.0);
+        let back = about(1, f64::from(quarters) * -90.0);
+        let own = Placement::of(stand, [0.0; 3]).turn;
+        angles(times(times(quarter, own), back))
+    };
+    Stand {
+        // Not -0.
+        turn: turn.map(|n| n + 0.0),
+        shift: shapes::turn(quarters, stand.shift).map(|n| n + 0.0),
+    }
+}
+
+/// Degrees about x, then y, then z that make this turn, to a millionth.
+fn angles(turn: [[f64; 3]; 3]) -> [f64; 3] {
+    let [[xx, xy, _], [yx, yy, _], [zx, zy, zz]] = turn;
+    let y = (-zx).clamp(-1.0, 1.0).asin();
+    let (x, z) = if zx.abs() < 1.0 - 1e-9 {
+        (zy.atan2(zz), yx.atan2(xx))
+    } else {
+        // x and z turn about the same line, so z does it all.
+        (0.0, (-xy).atan2(yy))
+    };
+    [x, y, z].map(|n| (n.to_degrees() * 1e6).round() / 1e6)
 }
 
 fn apply(turn: [[f64; 3]; 3], [x, y, z]: [f64; 3]) -> [f64; 3] {

@@ -47,7 +47,29 @@ fn parts_are_listed() {
     let listed = voxed(folder.path(), &["parts", PROJECT]);
     let about: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
     assert_eq!(about["parts"][0]["name"], "main");
+    assert_eq!(about["parts"][0]["overlaps"], 0);
+    let listed = voxed(folder.path(), &["parts", PROJECT, "--details"]);
+    let about: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
     assert_eq!(about["overlaps"], serde_json::json!([]));
+    assert_eq!(about["parts"][0]["shapes"], 8);
+}
+
+#[test]
+fn a_part_can_be_saved() {
+    let folder = tempfile::tempdir().unwrap();
+    let project = folder.path().join("a.voxed.json");
+    std::fs::copy(PROJECT, &project).unwrap();
+    let arguments = ["save-part", "a.voxed.json", "main", "b.voxed.json"];
+    assert!(voxed(folder.path(), &arguments).status.success());
+    let shown = [
+        "capture",
+        "a.voxed.json",
+        "c.png",
+        "--with=main=b.voxed.json",
+    ];
+    let shown = voxed(folder.path(), &shown);
+    let error = String::from_utf8_lossy(&shown.stderr);
+    assert!(shown.status.success(), "{error}");
 }
 
 #[test]

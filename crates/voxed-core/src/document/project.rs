@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Palette, Part, Point, Pose, Position};
 use crate::error::{Error, Result, list};
-use crate::shapes::Shape;
+use crate::shapes::{Anchor, Shape};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -91,20 +91,25 @@ impl Project {
         }
     }
 
-    /// The point a part sits on: its part's place in the list, and where the point is.
-    pub fn seat(&self, part: &Part) -> Option<(usize, Position)> {
+    /// The point a part sits on: its part's place in the list, and the point.
+    pub fn seat(&self, part: &Part) -> Option<(usize, &Point)> {
         let seat = part.on.as_ref()?;
         let parent = self.part_index(&seat.part).ok()?;
-        Some((parent, self.parts[parent].point(&seat.point)?.position))
+        Some((parent, self.parts[parent].point(&seat.point)?))
+    }
+
+    /// Where a part's own mount is, and how far it is turned from how it would be in a file of
+    /// its own. `None` for a root that has none.
+    pub fn anchor(&self, part: &Part) -> Option<Anchor> {
+        let seat = self.seat(part);
+        let seat = seat.map(|(_, point)| point.anchor());
+        seat.or_else(|| Some((part.mount.as_ref()?.position, 0)))
     }
 
     /// What a part turns about.
     pub fn joint(&self, part: &Part) -> Position {
-        let mount = || part.mount.as_ref().map(|mount| mount.position);
-        part.joint
-            .or_else(|| self.seat(part).map(|(_, position)| position))
-            .or_else(mount)
-            .unwrap_or_default()
+        let anchor = || self.anchor(part).map(|(position, _)| position);
+        part.joint.or_else(anchor).unwrap_or_default()
     }
 
     /// The parts that sit directly on this one.

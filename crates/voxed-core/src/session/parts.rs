@@ -36,6 +36,9 @@ pub struct PartSummary {
 pub struct PlaceSummary {
     pub name: String,
     pub position: Position,
+    /// How what sits there is turned, in degrees around the y axis, without the pose.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn: Option<u16>,
     /// The parts that sit on it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub holds: Vec<String>,
@@ -53,6 +56,51 @@ pub struct PartsSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overlaps_note: Option<&'static str>,
     pub poses: BTreeMap<String, Pose>,
+}
+
+/// The parts at a glance.
+#[derive(Clone, Debug, Serialize)]
+pub struct PartsBrief {
+    /// Each after the one it sits on.
+    pub parts: Vec<PartBrief>,
+    pub size: Option<[i32; 3]>,
+    pub poses: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overlaps_note: Option<&'static str>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PartBrief {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub on: Option<Seat>,
+    pub size: Option<[i32; 3]>,
+    /// How many other parts it has voxels in the same cells with.
+    pub overlaps: usize,
+}
+
+impl PartsSummary {
+    pub fn brief(self) -> PartsBrief {
+        let overlaps = |name: &String| {
+            let found = self.overlaps.iter();
+            found.filter(|pair| pair.parts.contains(name)).count()
+        };
+        PartsBrief {
+            parts: self
+                .parts
+                .iter()
+                .map(|part| PartBrief {
+                    name: part.name.clone(),
+                    on: part.on.clone(),
+                    size: part.size,
+                    overlaps: overlaps(&part.name),
+                })
+                .collect(),
+            size: self.size,
+            poses: self.poses.into_keys().collect(),
+            overlaps_note: self.overlaps_note,
+        }
+    }
 }
 
 pub fn parts(version: &Version, pose: Option<&Value>) -> Result<PartsSummary> {
@@ -75,6 +123,7 @@ pub fn parts(version: &Version, pose: Option<&Value>) -> Result<PartsSummary> {
             PlaceSummary {
                 name: point.name.clone(),
                 position: place.position(point.position),
+                turn: (point.turn != 0).then_some(point.turn),
                 holds: on.map(|part| part.name.clone()).collect(),
             }
         });

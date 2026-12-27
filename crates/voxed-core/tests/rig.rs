@@ -152,3 +152,68 @@ fn a_part_without_voxels_is_named() {
     }
     assert!(!folder.path().join("gun.vox").exists());
 }
+
+/// As the README tells whoever writes a reader: turn by the point's turn less the mount's, then
+/// put the mount on the point.
+fn mounted(cells: &[[i32; 3]], entry: &Value, point: [f64; 3], turn: i64) -> Vec<[i32; 3]> {
+    let mount = &entry["mount"];
+    let quarters = (turn - mount["turn"].as_i64().unwrap_or(0)).rem_euclid(360) / 90;
+    let turned = |[x, y, z]: [f64; 3]| {
+        let quarter = |[x, y, z]: [f64; 3], _| [z, y, -x];
+        (0..quarters).fold([x, y, z], quarter)
+    };
+    let from: [f64; 3] = serde_json::from_value(mount["position"].clone()).unwrap();
+    let from = turned(from);
+    let mut placed: Vec<[i32; 3]> = cells
+        .iter()
+        .map(|cell| {
+            let middle = turned(cell.map(|n| f64::from(n) + 0.5));
+            std::array::from_fn(|i| (middle[i] - from[i] + point[i]).floor() as i32)
+        })
+        .collect();
+    placed.sort_unstable();
+    placed
+}
+
+#[test]
+fn a_game_can_swap_a_part_onto_a_turned_point() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut session = session(folder.path());
+    session
+        .save_part("light", "light.voxed.json", false, false)
+        .unwrap();
+    let mut change = operations(json!([
+        {"op": "set_point", "name": "left", "position": [0, 6, 4], "turn": 270},
+        {"op": "add_part", "name": "lamp", "on": {"part": "body", "point": "left"}, "file": "light.voxed.json"}
+    ]));
+    session.load(&mut change).unwrap();
+    session.apply(Author::Agent, &change).unwrap();
+    session.export("gun.vox", &Choice::Separate).unwrap();
+    let rig = read(&folder.path().join("gun.rig.json"));
+    let entry = |name: &str| {
+        let mut parts = rig["parts"].as_array().unwrap().iter();
+        parts.find(|part| part["name"] == name).unwrap()
+    };
+    assert_eq!(entry("body")["turns"], json!({"left": 270}));
+    assert_eq!(entry("lamp")["mount"]["turn"], 270);
+    assert_eq!(entry("light")["mount"].get("turn"), None);
+    assert_eq!(entry("light").get("turns"), None);
+
+    let own = |name: &str| {
+        let path = folder.path().join(format!("gun.{name}.vox"));
+        let model = voxel::model::VoxelModel::read(&path).unwrap();
+        let cells = model.cells().map(|((x, y, z), _)| [x, y, z]);
+        cells.collect::<Vec<_>>()
+    };
+    let there = |part: &str| -> Vec<[i32; 3]> {
+        let mut cells: Vec<_> = expected(&session)[part].iter().map(|(c, _)| *c).collect();
+        cells.sort_unstable();
+        cells
+    };
+    // The body starts at [0, 0, 0], so its cells are the project's.
+    let left = [0.0, 6.0, 4.0];
+    for part in ["light", "lamp"] {
+        let placed = mounted(&own(part), entry(part), left, 270);
+        assert_eq!(placed, there("lamp"), "{part}");
+    }
+}

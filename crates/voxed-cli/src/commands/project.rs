@@ -14,13 +14,30 @@ pub fn describe(project: &Path) -> Result<()> {
 }
 
 pub fn capture(project: &Path, output: &Path, request: &PictureRequest, look: &Look) -> Result<()> {
-    let picture = open(project)?.capture(&request.options()?, look)?;
+    let picture = open(project)?.capture(&request.options()?, look)?.picture;
     let (folder, name) = split(output)?;
     print(&Session::new(folder)?.write_picture(name, &picture.image.to_png()?)?)
 }
 
-pub fn parts(project: &Path, pose: Option<String>) -> Result<()> {
-    print(&open(project)?.parts(pose.map(Into::into).as_ref())?)
+pub fn parts(project: &Path, pose: Option<String>, details: bool) -> Result<()> {
+    let parts = open(project)?.parts(pose.map(Into::into).as_ref())?;
+    if details {
+        print(&parts)
+    } else {
+        print(&parts.brief())
+    }
+}
+
+pub fn save_part(
+    project: &Path,
+    part: &str,
+    output: &Path,
+    with_attached: bool,
+    overwrite: bool,
+) -> Result<()> {
+    let (folder, name) = split(output)?;
+    let session = open(project)?;
+    print(&session.save_part_to(folder, part, name, with_attached, overwrite)?)
 }
 
 pub fn export(project: &Path, output: &Path, choice: &Choice) -> Result<()> {

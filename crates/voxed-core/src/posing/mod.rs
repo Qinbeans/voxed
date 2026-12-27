@@ -6,5 +6,5 @@ mod placement;
 mod turning;
 
 pub use overlaps::{Overlap, Overlaps, Placed, overlaps};
-pub use placement::{Placement, placements};
+pub use placement::{Placement, placements, turned};
 pub use turning::sin_cos;

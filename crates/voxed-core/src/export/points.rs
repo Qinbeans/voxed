@@ -16,6 +16,7 @@ pub fn points_in(model: &VoxModel, points: &[Point]) -> Vec<Point> {
     let points = points.iter().map(|point| Point {
         name: point.name.clone(),
         position: position_in(model, point.position),
+        turn: point.turn,
     });
     points.collect()
 }
@@ -35,7 +36,20 @@ pub fn by_name(points: &[Point]) -> Map<String, Value> {
         .collect()
 }
 
+/// The turns of the points that have one, in degrees.
+pub fn turns(points: &[Point]) -> Map<String, Value> {
+    let turned = points.iter().filter(|point| point.turn != 0);
+    turned
+        .map(|point| (point.name.clone(), json!(point.turn)))
+        .collect()
+}
+
 /// `{"model": "pistol.vox", "size": [x, y, z], "points": {"grip": [x, y, z]}}`.
 pub fn to_points_file(points: &[Point], model: &VoxModel, name: &str) -> String {
-    json_text(&json!({"model": name, "size": model.size, "points": by_name(points)}))
+    let mut file = json!({"model": name, "size": model.size, "points": by_name(points)});
+    let turns = turns(points);
+    if !turns.is_empty() {
+        file["turns"] = Value::Object(turns);
+    }
+    json_text(&file)
 }

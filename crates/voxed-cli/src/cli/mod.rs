@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use serde_json::Value;
 use voxed_core::render::{PictureRequest, Shot};
 use voxed_core::session::Look;
 
@@ -41,13 +42,31 @@ pub enum Command {
         #[command(flatten)]
         look: LookArgs,
     },
-    /// List a project's parts, their points and overlaps, and the poses, as JSON
+    /// List a project's parts with their sizes, and the names of the poses, as JSON
     Parts {
         /// A .voxed.json file
         project: PathBuf,
         /// As they are in this pose
         #[arg(long)]
         pose: Option<String>,
+        /// Also bounds, joints, points, where parts overlap, and the poses
+        #[arg(long)]
+        details: bool,
+    },
+    /// Write one part to a project file of its own, to be exchanged into others
+    SavePart {
+        /// A .voxed.json file
+        project: PathBuf,
+        /// The part's name
+        part: String,
+        /// The .voxed.json to write
+        output: PathBuf,
+        /// Also what sits on the part
+        #[arg(long)]
+        with_attached: bool,
+        /// Replace a file that is there already
+        #[arg(long)]
+        overwrite: bool,
     },
     /// Write a project as a MagicaVoxel .vox for the game
     Export {
@@ -100,6 +119,22 @@ pub struct LookArgs {
     /// Leave out this part and what sits on it; may be given several times
     #[arg(long, value_name = "NAME")]
     hide: Vec<String>,
+    /// Show another part there, from a file in the project's folder or below; without a file,
+    /// leave the part out. May be given several times
+    #[arg(long, value_name = "PART=FILE", value_parser = with)]
+    with: Vec<(String, Value)>,
+}
+
+fn with(given: &str) -> Result<(String, Value), String> {
+    let (part, file) = given
+        .split_once('=')
+        .ok_or("give a part or point, = and a file, such as barrel=parts/long.voxed.json")?;
+    let file = if file.is_empty() {
+        Value::Null
+    } else {
+        file.into()
+    };
+    Ok((part.to_owned(), file))
 }
 
 impl From<LookArgs> for Look {
@@ -108,6 +143,7 @@ impl From<LookArgs> for Look {
             pose: args.pose.map(Into::into),
             parts: args.part,
             hide: args.hide,
+            with: args.with.into_iter().collect(),
         }
     }
 }

@@ -3,7 +3,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::moving::{carry, whole_step};
+use super::exchanging::{self, Arrival, Loaded};
+use super::moving::{carry, step};
 use super::points::yes;
 use super::shapes::refuse_taken;
 use crate::document::{Mount, Part, Position, Project, Seat};
@@ -17,9 +18,20 @@ pub struct AddPart {
     pub name: String,
     /// What it sits on: a part, and the name of a point on it, made with set_point first.
     pub on: Seat,
-    /// What it turns about in a pose, as [x, y, z]. Default: the point it sits on.
+    /// What it turns about in a pose, as [x, y, z]. Default: the point it sits on, or what the
+    /// part in the file has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub joint: Option<Position>,
+    /// Take the part from this project file, ending in .voxed.json, with all its shapes. Its
+    /// mount goes onto the point. Default: an empty part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// With file: which part of it. Default: the one that sits on nothing there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_part: Option<String>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub loaded: Loaded,
 }
 
 /// Only the fields given change.
@@ -100,7 +112,21 @@ pub struct SplitShape {
     pub new_id: String,
 }
 
-pub fn add(project: &mut Project, add: &AddPart) -> Result<()> {
+/// Says what came with a part from a file.
+pub fn add(project: &mut Project, add: &AddPart) -> Result<Option<Arrival>> {
+    if let Some(file) = &add.file {
+        let (source, from_part) = (add.loaded.get(file)?, add.from_part.as_deref());
+        let arrival = exchanging::add(project, &add.name, &add.on, source, from_part)?;
+        if let (Some(joint), Some(part)) = (add.joint, project.parts.last_mut()) {
+            part.joint = Some(joint);
+        }
+        return Ok(Some(arrival));
+    }
+    if add.from_part.is_some() {
+        return Err(Error::invalid(
+            "from_part is a part in another file: give that file too",
+        ));
+    }
     refuse_taken_part(project, &add.name)?;
     project.parts.push(Part {
         on: Some(add.on.clone()),
@@ -108,10 +134,12 @@ pub fn add(project: &mut Project, add: &AddPart) -> Result<()> {
         ..Part::new(&add.name)
     });
     // Now rather than at the end of a batch, so that the error names the right operation.
-    seated(project, project.parts.len() - 1)
+    seated(project, project.parts.len() - 1)?;
+    Ok(None)
 }
 
-pub fn edit(project: &mut Project, edit: &EditPart) -> Result<()> {
+/// Returns the shapes that had to become painted voxels.
+pub fn edit(project: &mut Project, edit: &EditPart) -> Result<Vec<String>> {
     let number = project.part_index(&edit.name)?;
     let nothing = edit.new_name.is_none()
         && edit.on.is_none()
@@ -123,8 +151,9 @@ pub fn edit(project: &mut Project, edit: &EditPart) -> Result<()> {
             edit.name
         )));
     }
+    let mut painted = Vec::new();
     if let Some(seat) = &edit.on {
-        reseat(project, number, seat, edit.carry)?;
+        painted = reseat(project, number, seat, edit.carry)?;
     }
     if let Some(joint) = edit.joint {
         project.parts[number].joint = joint;
@@ -135,12 +164,12 @@ pub fn edit(project: &mut Project, edit: &EditPart) -> Result<()> {
     if let Some(new_name) = edit.new_name.as_ref().filter(|name| **name != edit.name) {
         rename(project, number, new_name)?;
     }
-    Ok(())
+    Ok(painted)
 }
 
-fn reseat(project: &mut Project, number: usize, seat: &Seat, move_it: bool) -> Result<()> {
+fn reseat(project: &mut Project, number: usize, seat: &Seat, move_it: bool) -> Result<Vec<String>> {
     let part = &project.parts[number];
-    let Some((_, from)) = project.seat(part) else {
+    let Some(from) = project.seat(part).map(|(_, point)| point.anchor()) else {
         return Err(Error::invalid(format!(
             "part {:?} is the one everything else sits on, so it cannot sit on something itself",
             part.name
@@ -158,10 +187,10 @@ fn reseat(project: &mut Project, number: usize, seat: &Seat, move_it: bool) -> R
     }
     project.parts[number].on = Some(seat.clone());
     seated(project, number)?;
-    if let Some((_, to)) = project.seat(&project.parts[number]).filter(|_| move_it) {
-        carry(project, number, whole_step(from, to)?)?;
+    match project.anchor(&project.parts[number]) {
+        Some(to) if move_it => carry(project, number, &step(from, to)?),
+        _ => Ok(Vec::new()),
     }
-    Ok(())
 }
 
 fn rename(project: &mut Project, number: usize, new_name: &str) -> Result<()> {
@@ -197,6 +226,13 @@ pub fn remove(project: &mut Project, remove: &RemovePart) -> Result<()> {
             remove.name
         )));
     }
+    remove_branch(project, number);
+    Ok(())
+}
+
+/// Remove a part and all it carries, also from the poses. Returns their names.
+pub fn remove_branch(project: &mut Project, number: usize) -> Vec<String> {
+    let branch = project.branch(number);
     let gone: Vec<String> = branch
         .iter()
         .map(|part| project.parts[*part].name.clone())
@@ -206,7 +242,7 @@ pub fn remove(project: &mut Project, remove: &RemovePart) -> Result<()> {
         pose.retain(|part, _| !gone.contains(part));
         !pose.is_empty()
     });
-    Ok(())
+    gone
 }
 
 /// Returns the ids of the shapes that moved.
@@ -284,7 +320,7 @@ pub fn split(project: &mut Project, split: &SplitShape) -> Result<Vec<String>> {
     Ok(vec![split.id.clone(), split.new_id.clone()])
 }
 
-fn refuse_taken_part(project: &Project, name: &str) -> Result<()> {
+pub fn refuse_taken_part(project: &Project, name: &str) -> Result<()> {
     if project.parts.iter().any(|part| part.name == name) {
         return Err(Error::conflict(format!(
             "there is already a part called {name:?}: use another name, or edit_part to change it"
@@ -293,7 +329,7 @@ fn refuse_taken_part(project: &Project, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn seated(project: &Project, number: usize) -> Result<()> {
+pub fn seated(project: &Project, number: usize) -> Result<()> {
     let part = &project.parts[number];
     project
         .check_seat(part)

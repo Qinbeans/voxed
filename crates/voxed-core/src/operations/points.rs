@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::moving::{carry, whole_step};
+use super::moving::{carry, step};
 use crate::document::{Point, Position, Project};
 use crate::error::{Error, Result, list};
 
@@ -14,6 +14,11 @@ pub struct SetPoint {
     pub name: String,
     /// [x, y, z], in whole numbers (between cells) or halves (the middle of a cell).
     pub position: Position,
+    /// How a part turns to sit here, in degrees around the y axis: 0, 90, 180 or 270. Seen from
+    /// the front, 90 takes the part's top to the right, so 90 is for a rail on the right side
+    /// and 270 for one on the left. Default: as it is, or 0 for a new point.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<u16>,
     /// The part it belongs to. Default: the one that sits on nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<String>,
@@ -37,28 +42,33 @@ pub struct RemovePoint {
     pub part: Option<String>,
 }
 
-/// Add a point, or move the one with that name.
-pub fn set(project: &mut Project, set: &SetPoint) -> Result<()> {
+/// Add a point, or move and turn the one with that name. Returns the shapes that had to become
+/// painted voxels.
+pub fn set(project: &mut Project, set: &SetPoint) -> Result<Vec<String>> {
     let part = project.part_or_root(set.part.as_deref())?;
+    let have = project.parts[part].point(&set.name);
     let point = Point {
         name: set.name.clone(),
         position: set.position,
+        turn: set.turn.or(have.map(|have| have.turn)).unwrap_or(0),
     };
     point.check()?;
     let points = &mut project.parts[part].points;
     let Some(have) = points.iter_mut().find(|have| have.name == point.name) else {
         points.push(point);
-        return Ok(());
+        return Ok(Vec::new());
     };
-    let from = std::mem::replace(&mut have.position, point.position);
+    let to = point.anchor();
+    let from = std::mem::replace(have, point).anchor();
     let sitting = sitting(project, part, &set.name);
+    let mut painted = Vec::new();
     if set.carry && !sitting.is_empty() {
-        let step = whole_step(from, set.position)?;
+        let step = step(from, to)?;
         for part in sitting {
-            carry(project, part, step)?;
+            painted.extend(carry(project, part, &step)?);
         }
     }
-    Ok(())
+    Ok(painted)
 }
 
 pub fn remove(project: &mut Project, remove: &RemovePoint) -> Result<()> {

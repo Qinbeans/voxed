@@ -10,6 +10,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use voxed_core::document::Pose;
 use voxed_core::input;
+use voxed_core::session::PartFile;
 
 /// The `tool` macro finds the arguments, and so their schema, by this type's name.
 pub struct Parameters<P>(pub P);
@@ -47,4 +48,15 @@ impl<P: JsonSchema> JsonSchema for Parameters<P> {
 pub enum PoseArgument {
     Name(String),
     WrittenOut(Pose),
+}
+
+/// How a part to show in a picture is described. Read by `voxed_core` too.
+#[derive(JsonSchema)]
+#[serde(untagged)]
+#[schemars(inline)]
+#[expect(dead_code, reason = "only its schema is used")]
+pub enum WithArgument {
+    File(String),
+    Part(PartFile),
+    Without(()),
 }

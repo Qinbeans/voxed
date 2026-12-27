@@ -17,7 +17,18 @@ pub fn run(command: Command) -> Result<()> {
             picture,
             look,
         } => project::capture(&project, &output, &picture.into(), &look.into()),
-        Command::Parts { project, pose } => project::parts(&project, pose),
+        Command::Parts {
+            project,
+            pose,
+            details,
+        } => project::parts(&project, pose, details),
+        Command::SavePart {
+            project,
+            part,
+            output,
+            with_attached,
+            overwrite,
+        } => project::save_part(&project, &part, &output, with_attached, overwrite),
         Command::Export {
             project,
             output,

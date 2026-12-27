@@ -3,6 +3,7 @@
 
 mod apply;
 mod colors;
+mod exchanging;
 mod moving;
 mod painting;
 mod parts;
@@ -16,6 +17,9 @@ use serde_json::Value;
 
 pub use apply::{Touched, apply};
 pub use colors::{EditColor, SetPalette};
+pub use exchanging::{
+    Arrival, ExchangePart, Loaded, add as add_from, exchange, free_name, take_out,
+};
 pub use painting::{EraseVoxels, PaintMode, PaintVoxels};
 pub use parts::{AddPart, EditPart, MoveShapes, RemovePart, SplitShape};
 pub use points::{RemovePoint, SetPoint};
@@ -26,7 +30,7 @@ use crate::error::{Error, Result, list};
 use crate::input;
 use crate::shapes::{ShapePatch, ShapeSpec};
 
-const NAMES: [&str; 17] = [
+const NAMES: [&str; 18] = [
     "add_shape",
     "edit_shape",
     "remove_shape",
@@ -41,6 +45,7 @@ const NAMES: [&str; 17] = [
     "split_shape",
     "add_part",
     "edit_part",
+    "exchange_part",
     "remove_part",
     "set_pose",
     "remove_pose",
@@ -65,6 +70,7 @@ pub enum Operation {
     SplitShape(SplitShape),
     AddPart(AddPart),
     EditPart(EditPart),
+    ExchangePart(ExchangePart),
     RemovePart(RemovePart),
     SetPose(SetPose),
     RemovePose(RemovePose),
@@ -87,9 +93,19 @@ impl Operation {
             Self::SplitShape(_) => "split_shape",
             Self::AddPart(_) => "add_part",
             Self::EditPart(_) => "edit_part",
+            Self::ExchangePart(_) => "exchange_part",
             Self::RemovePart(_) => "remove_part",
             Self::SetPose(_) => "set_pose",
             Self::RemovePose(_) => "remove_pose",
+        }
+    }
+
+    /// The file it takes a part from, and where that has to be put before it is applied.
+    pub fn file(&mut self) -> Option<(&str, &mut Loaded)> {
+        match self {
+            Self::AddPart(add) => Some((add.file.as_deref()?, &mut add.loaded)),
+            Self::ExchangePart(change) => Some((&change.file, &mut change.loaded)),
+            _ => None,
         }
     }
 
@@ -113,6 +129,7 @@ impl Operation {
             "split_shape" => Self::SplitShape(input::read(value)?),
             "add_part" => Self::AddPart(input::read(value)?),
             "edit_part" => Self::EditPart(input::read(value)?),
+            "exchange_part" => Self::ExchangePart(input::read(value)?),
             "remove_part" => Self::RemovePart(input::read(value)?),
             "set_pose" => Self::SetPose(input::read(value)?),
             "remove_pose" => Self::RemovePose(input::read(value)?),

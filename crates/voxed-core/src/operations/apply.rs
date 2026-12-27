@@ -1,5 +1,6 @@
 //! Carry out one operation on a project.
 
+use super::exchanging::{self, Arrival};
 use super::{Operation, colors, painting, parts, points, poses, shapes};
 use crate::document::Project;
 use crate::error::Result;
@@ -11,13 +12,31 @@ pub struct Touched {
     pub ids: Vec<String>,
     /// Only put in another part.
     pub moved: Vec<String>,
+    /// Parts that came from other files.
+    pub arrivals: Vec<Arrival>,
+    /// Shapes that cannot be turned exactly, and are painted voxels now.
+    pub became_voxels: Vec<String>,
 }
 
 impl Touched {
     fn shapes(ids: impl IntoIterator<Item = String>) -> Self {
         Self {
             ids: ids.into_iter().collect(),
-            moved: Vec::new(),
+            ..Self::default()
+        }
+    }
+
+    fn turned(became_voxels: Vec<String>) -> Self {
+        Self {
+            became_voxels,
+            ..Self::default()
+        }
+    }
+
+    fn arrived(arrival: Option<Arrival>) -> Self {
+        Self {
+            arrivals: arrival.into_iter().collect(),
+            ..Self::default()
         }
     }
 
@@ -35,18 +54,24 @@ pub fn apply(project: &mut Project, operation: &Operation) -> Result<Touched> {
         Operation::RemoveShape(remove) => shapes::remove(project, remove).map(Touched::none),
         Operation::ReorderShape(reorder) => shapes::reorder(project, reorder).map(one),
         Operation::MoveShapes(change) => parts::move_shapes(project, change).map(|moved| Touched {
-            ids: Vec::new(),
             moved,
+            ..Touched::default()
         }),
         Operation::SplitShape(split) => parts::split(project, split).map(Touched::shapes),
         Operation::PaintVoxels(paint) => painting::paint(project, paint).map(one),
         Operation::EraseVoxels(erase) => painting::erase(project, erase).map(one),
         Operation::SetPalette(set) => colors::set(project, set).map(Touched::none),
         Operation::EditColor(edit) => colors::edit(project, edit).map(Touched::none),
-        Operation::SetPoint(point) => points::set(project, point).map(Touched::none),
+        Operation::SetPoint(point) => points::set(project, point).map(Touched::turned),
         Operation::RemovePoint(remove) => points::remove(project, remove).map(Touched::none),
-        Operation::AddPart(add) => parts::add(project, add).map(Touched::none),
-        Operation::EditPart(edit) => parts::edit(project, edit).map(Touched::none),
+        Operation::AddPart(add) => parts::add(project, add).map(Touched::arrived),
+        Operation::EditPart(edit) => parts::edit(project, edit).map(Touched::turned),
+        Operation::ExchangePart(change) => {
+            let source = change.loaded.get(&change.file)?;
+            let from_part = change.from_part.as_deref();
+            let arrival = exchanging::exchange(project, &change.part, source, from_part)?;
+            Ok(Touched::arrived(Some(arrival)))
+        }
         Operation::RemovePart(remove) => parts::remove(project, remove).map(Touched::none),
         Operation::SetPose(set) => poses::set(project, set).map(Touched::none),
         Operation::RemovePose(remove) => poses::remove(project, remove).map(Touched::none),

@@ -1,5 +1,6 @@
 //! One open project and the folder it lives in: what the window or an agent works through.
 
+mod loading;
 mod looking;
 mod parts;
 mod summary;
@@ -10,8 +11,8 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde_json::Value;
 
-pub use looking::Look;
-pub use parts::{PartSummary, PartsSummary};
+pub use looking::{Look, PartFile};
+pub use parts::{PartBrief, PartSummary, PartsBrief, PartsSummary};
 pub use summary::{
     ColorSummary, ModelSummary, PartPlace, PointPlace, ProjectSummary, ShapeEffect, ShapeSummary,
 };
@@ -22,8 +23,9 @@ use crate::editor::{Author, Editor};
 use crate::error::{Error, Result};
 use crate::export::{Choice, ExportedPart, VOX_EXTENSION, VoxModel, bundle};
 use crate::files::{PROJECT_EXTENSION, Workspace, from_text, to_text};
-use crate::operations::Operation;
+use crate::operations::{Arrival, Operation, take_out};
 use crate::render::{Picture, PictureOptions, picture};
+use loading::Library;
 
 const PICTURE_EXTENSION: &str = ".png";
 
@@ -49,6 +51,12 @@ pub struct Edited {
     pub shapes: Vec<ShapeEffect>,
     #[serde(skip_serializing_if = "is_zero")]
     pub moved_shapes: usize,
+    /// Parts that came from other files.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub arrivals: Vec<Arrival>,
+    /// Shapes that cannot be turned exactly, and are painted voxels now.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub became_voxels: Vec<String>,
     pub model: ModelSummary,
 }
 
@@ -66,6 +74,24 @@ pub struct Written {
     pub file: PathBuf,
     /// Whether there was a file there before.
     pub replaced: bool,
+}
+
+/// A part that was saved in a file of its own.
+#[derive(Clone, Debug, Serialize)]
+pub struct SavedPart {
+    #[serde(flatten)]
+    pub written: Written,
+    /// The parts in the file.
+    pub parts: Vec<String>,
+    /// Shapes that cannot be turned back exactly, and are painted voxels in the file.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub became_voxels: Vec<String>,
+}
+
+/// A picture, and the parts that were exchanged for it.
+pub struct Captured {
+    pub picture: Picture,
+    pub arrivals: Vec<Arrival>,
 }
 
 /// What was exported. The numbers of a single model are here, and those of several in `parts`.
@@ -285,17 +311,109 @@ impl Session {
             .map(|(path, workspace)| workspace.absolute(path)))
     }
 
+    /// Read the files that operations take parts from. To be done before they are applied.
+    pub fn load(&self, operations: &mut [Operation]) -> Result<()> {
+        let mut library = Library::default();
+        let count = operations.len();
+        for (number, operation) in operations.iter_mut().enumerate() {
+            let Some((file, loaded)) = operation.file() else {
+                continue;
+            };
+            let project = library.read(self.workspace()?, file);
+            let project = project.map_err(|error| match count {
+                1 => error,
+                _ => error.within(format!(
+                    "operation {} of {count}, so none were applied",
+                    number + 1
+                )),
+            })?;
+            loaded.0 = Some(project);
+        }
+        Ok(())
+    }
+
+    /// Write a part to a project file of its own, from which it can be exchanged into others.
+    pub fn save_part(
+        &self,
+        part: &str,
+        file: &str,
+        with_attached: bool,
+        overwrite: bool,
+    ) -> Result<SavedPart> {
+        self.save_part_into(self.workspace()?, part, file, with_attached, overwrite)
+    }
+
+    /// Save a part in another folder, for a person who chose one.
+    pub fn save_part_to(
+        &self,
+        folder: &Path,
+        part: &str,
+        file: &str,
+        with_attached: bool,
+        overwrite: bool,
+    ) -> Result<SavedPart> {
+        let workspace = Workspace::open(folder)?;
+        self.save_part_into(&workspace, part, file, with_attached, overwrite)
+    }
+
+    fn save_part_into(
+        &self,
+        workspace: &Workspace,
+        part: &str,
+        file: &str,
+        with_attached: bool,
+        overwrite: bool,
+    ) -> Result<SavedPart> {
+        let (project, became_voxels) = take_out(self.editor()?.project(), part, with_attached)?;
+        let path = workspace.resolve(file, PROJECT_EXTENSION)?;
+        if self
+            .file()?
+            .is_some_and(|open| open == workspace.absolute(&path))
+        {
+            return Err(Error::conflict(format!(
+                "{} is the project that is open: save the part under another file name",
+                path.display()
+            )));
+        }
+        let text = to_text(&project)?;
+        if workspace.exists(&path)
+            && !overwrite
+            && workspace.read_text(&path, MAX_PROJECT_BYTES)? != text
+        {
+            return Err(Error::conflict(format!(
+                "{} already exists: use another file name, or overwrite: true to replace it",
+                path.display()
+            )));
+        }
+        let replaced = workspace.write(&path, text.as_bytes())?;
+        Ok(SavedPart {
+            written: Written {
+                file: workspace.absolute(&path),
+                replaced,
+            },
+            parts: project.parts.into_iter().map(|part| part.name).collect(),
+            became_voxels,
+        })
+    }
+
     pub fn apply(&mut self, by: Author, operations: &[Operation]) -> Result<Edited> {
         let editor = self.editor_mut()?;
         let touched = editor.apply(by, operations)?;
         let effects = summary::effects(editor.current());
         let shapes = effects.filter(|effect| {
-            let idle_now = effect.warning.is_some() && touched.moved.contains(&effect.id);
-            touched.ids.contains(&effect.id) || idle_now
+            let arrived = || {
+                let mut arrivals = touched.arrivals.iter();
+                arrivals.any(|arrival| arrival.ids.contains(&effect.id))
+            };
+            let idle = effect.warning.is_some();
+            touched.ids.contains(&effect.id)
+                || idle && (touched.moved.contains(&effect.id) || arrived())
         });
         Ok(Edited {
             shapes: shapes.collect(),
             moved_shapes: touched.moved.len(),
+            arrivals: touched.arrivals.clone(),
+            became_voxels: touched.became_voxels.clone(),
             model: summary::model(editor.current()),
         })
     }
@@ -317,9 +435,17 @@ impl Session {
         parts::parts(self.editor()?.current(), pose)
     }
 
-    pub fn capture(&self, options: &PictureOptions, look: &Look) -> Result<Picture> {
+    /// The project does not change, whatever `look` exchanges.
+    pub fn capture(&self, options: &PictureOptions, look: &Look) -> Result<Captured> {
         let version = self.editor()?.current();
-        picture(&looking::scene(version, look)?, options)
+        let exchanged = looking::exchanged(version, look, |file| {
+            Library::default().read(self.workspace()?, file)
+        })?;
+        let scene = looking::scene(version, exchanged.version.as_ref(), look, &exchanged.gone)?;
+        Ok(Captured {
+            picture: picture(&scene, options)?,
+            arrivals: exchanged.arrivals,
+        })
     }
 
     pub fn write_picture(&self, file: &str, png: &[u8]) -> Result<Written> {

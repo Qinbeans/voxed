@@ -345,7 +345,7 @@ fn picture(session: &Session, view: Shot, look: &Look) -> Image {
         ..PictureRequest::default()
     };
     let options = request.options().unwrap();
-    session.capture(&options, look).unwrap().image
+    session.capture(&options, look).unwrap().picture.image
 }
 
 #[test]

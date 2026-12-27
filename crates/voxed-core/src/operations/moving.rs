@@ -1,47 +1,56 @@
 //! Moving a part together with everything on it.
 
-use crate::document::{Position, Project};
+use crate::document::{Part, Project};
 use crate::error::{Error, Result};
-use crate::shapes::Cell;
+use crate::posing::turned;
+use crate::shapes::{Anchor, Placing};
 
-/// From one place to another, in whole voxels: shapes cannot move by halves.
-pub fn whole_step(from: Position, to: Position) -> Result<Cell> {
-    let step: [f64; 3] = std::array::from_fn(|i| to[i] - from[i]);
-    if step.iter().any(|n| n.fract() != 0.0) {
-        return Err(Error::invalid(format!(
-            "the point moves by {step:?}, and what sits on it can only follow by whole voxels: \
-             choose a place that is whole voxels away, or use carry: false to leave the parts \
-             where they are"
-        )));
-    }
-    Ok(step.map(|n| n as i32))
+/// From one place to another: shapes cannot stand between cells.
+pub fn step(from: Anchor, to: Anchor) -> Result<Placing> {
+    Placing::between(from, to).ok_or_else(|| {
+        Error::invalid(format!(
+            "from {:?} to {:?} is not a whole number of voxels, and what sits there can only \
+             follow by whole ones: choose a place that is whole voxels away, or use carry: false \
+             to leave the parts where they are",
+            from.0, to.0
+        ))
+    })
 }
 
-/// Move a part's shapes, points, joint and mount, and the same of all it carries.
-pub fn carry(project: &mut Project, part: usize, step: Cell) -> Result<()> {
-    if step == [0; 3] {
-        return Ok(());
-    }
-    let shift = |position: &mut Position| {
-        for (value, by) in position.iter_mut().zip(step) {
-            *value += f64::from(by);
+/// Place a part's shapes, points, joint and mount. Returns the shapes that had to become
+/// painted voxels.
+pub fn place(part: &mut Part, placing: &Placing) -> Result<Vec<String>> {
+    let mut painted = Vec::new();
+    for shape in &mut part.shapes {
+        if shape.place(placing)? {
+            painted.push(shape.id.clone());
         }
-    };
+    }
+    for point in &mut part.points {
+        point.position = placing.position(point.position);
+        point.turn = (point.turn + u16::from(placing.quarters()) * 90) % 360;
+    }
+    part.joint = part.joint.map(|joint| placing.position(joint));
+    if let Some(mount) = &mut part.mount {
+        mount.position = placing.position(mount.position);
+    }
+    Ok(painted)
+}
+
+/// Place a part and all it carries, and turn their poses with them.
+pub fn carry(project: &mut Project, part: usize, placing: &Placing) -> Result<Vec<String>> {
+    let mut painted = Vec::new();
+    if placing.is_none() {
+        return Ok(painted);
+    }
     for number in project.branch(part) {
-        let part = &mut project.parts[number];
-        for shape in &mut part.shapes {
-            shape.move_whole(step);
-            shape
-                .check()
-                .map_err(|error| error.within(format!("shape {:?}", shape.id)))?;
-        }
-        part.points
-            .iter_mut()
-            .for_each(|point| shift(&mut point.position));
-        part.joint.iter_mut().for_each(shift);
-        if let Some(mount) = &mut part.mount {
-            shift(&mut mount.position);
+        painted.extend(place(&mut project.parts[number], placing)?);
+        let name = &project.parts[number].name;
+        for pose in project.poses.values_mut() {
+            if let Some(stand) = pose.get_mut(name) {
+                *stand = turned(stand, placing.quarters());
+            }
         }
     }
-    Ok(())
+    Ok(painted)
 }

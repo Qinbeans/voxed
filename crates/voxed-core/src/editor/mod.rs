@@ -236,6 +236,8 @@ impl Next {
             })?;
             touched.ids.extend(some.ids);
             touched.moved.extend(some.moved);
+            touched.arrivals.extend(some.arrivals);
+            touched.became_voxels.extend(some.became_voxels);
         }
 
         // An id may have been removed or renamed later in the same batch.
@@ -244,6 +246,9 @@ impl Next {
         let mut keep = |id: &String| there.contains(id.as_str()) && seen.insert(id.clone());
         touched.ids.retain(&mut keep);
         touched.moved.retain(&mut keep);
+        touched
+            .became_voxels
+            .retain(|id| there.contains(id.as_str()));
         Ok(Self {
             version: Version::of(project)?,
             touched,

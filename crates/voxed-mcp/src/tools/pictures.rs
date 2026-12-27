@@ -1,5 +1,7 @@
 //! Looking at the model.
 
+use std::collections::BTreeMap;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use rmcp::model::{CallToolResult, ContentBlock};
@@ -11,7 +13,7 @@ use voxed_core::Result;
 use voxed_core::render::{PictureRequest, Shot};
 use voxed_core::session::{Look, Session};
 
-use crate::parameters::{Parameters, PoseArgument};
+use crate::parameters::{Parameters, PoseArgument, WithArgument};
 use crate::server::{VoxedMcp, failure};
 
 #[derive(Deserialize, JsonSchema)]
@@ -49,6 +51,13 @@ struct Capture {
     /// Leave out these parts, and what sits on them.
     #[serde(default)]
     hide: Vec<String>,
+    /// Show the model with parts from other files, without changing it: per part or point, a
+    /// file made with save_part, such as {"barrel": "parts/barrel_long.voxed.json"}, or
+    /// {"file": ..., "from_part": ...}. An empty point works too, and null shows the model
+    /// without that part.
+    #[serde(default)]
+    #[schemars(with = "BTreeMap<String, WithArgument>")]
+    with: BTreeMap<String, Value>,
     /// Also save the picture here, ending in .png.
     file: Option<String>,
 }
@@ -69,10 +78,15 @@ impl Capture {
             pose: self.pose.clone(),
             parts: self.parts.clone(),
             hide: self.hide.clone(),
+            with: self.with.clone(),
         };
-        let picture = session.capture(&request.options()?, &look)?;
+        let captured = session.capture(&request.options()?, &look)?;
+        let picture = captured.picture;
         let png = picture.image.to_png()?;
         let mut about = json!({ "panels": picture.panels });
+        if !captured.arrivals.is_empty() {
+            about["with"] = json!(captured.arrivals);
+        }
         if let Some(file) = &self.file {
             about["file"] = json!(session.write_picture(file, &png)?.file);
         }
