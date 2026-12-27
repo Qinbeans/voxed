@@ -1,24 +1,35 @@
 //! One open project and the folder it lives in: what the window or an agent works through.
 
+mod loading;
+mod looking;
+mod parts;
 mod summary;
 
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
+use serde_json::Value;
 
-pub use summary::{ColorSummary, ModelSummary, ProjectSummary, ShapeEffect, ShapeSummary};
+pub use looking::{Look, PartFile};
+pub use parts::{PartBrief, PartSummary, PartsBrief, PartsSummary};
+pub use summary::{
+    ClipSummary, ColorSummary, ModelSummary, PartPlace, PointPlace, ProjectSummary, ShapeEffect,
+    ShapeSummary,
+};
 
 use crate::config::limits::MAX_PROJECT_BYTES;
-use crate::document::{Point, Project};
+use crate::document::{Clip, Point, Project};
+
 use crate::editor::{Author, Editor};
 use crate::error::{Error, Result};
-use crate::export::{VoxFile, in_file, to_points_file, to_vox};
+use crate::export::{Choice, ExportedPart, VOX_EXTENSION, VoxModel, bundle};
 use crate::files::{PROJECT_EXTENSION, Workspace, from_text, to_text};
-use crate::operations::Operation;
-use crate::render::{Picture, PictureOptions, picture};
+use crate::operations::{Arrival, Operation, take_out};
+use crate::posing::{Motion, Watched, motion};
+use crate::render::{Picture, PictureRequest, picture, strip};
+use loading::Library;
 
-const VOX_EXTENSION: &str = ".vox";
-const POINTS_EXTENSION: &str = ".points.json";
 const PICTURE_EXTENSION: &str = ".png";
 
 pub struct Session {
@@ -38,8 +49,17 @@ struct Open {
 /// What an edit did.
 #[derive(Clone, Debug, Serialize)]
 pub struct Edited {
-    /// The shapes it was about.
+    /// The shapes it was about. Those that only went to another part are here when they now do
+    /// nothing.
     pub shapes: Vec<ShapeEffect>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub moved_shapes: usize,
+    /// Parts that came from other files.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub arrivals: Vec<Arrival>,
+    /// Shapes that cannot be turned exactly, and are painted voxels now.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub became_voxels: Vec<String>,
     pub model: ModelSummary,
 }
 
@@ -59,17 +79,48 @@ pub struct Written {
     pub replaced: bool,
 }
 
+/// A part that was saved in a file of its own.
 #[derive(Clone, Debug, Serialize)]
-pub struct Exported {
+pub struct SavedPart {
     #[serde(flatten)]
     pub written: Written,
+    /// The parts in the file.
+    pub parts: Vec<String>,
+    /// Shapes that cannot be turned back exactly, and are painted voxels in the file.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub became_voxels: Vec<String>,
+}
+
+/// A picture, and the parts that were exchanged for it.
+pub struct Captured {
+    pub picture: Picture,
+    pub arrivals: Vec<Arrival>,
+}
+
+/// What was exported. The numbers of a single model are here, and those of several in `parts`.
+#[derive(Clone, Debug, Serialize)]
+pub struct Exported {
+    /// The file to load.
     #[serde(flatten)]
-    pub vox: VoxFile,
-    /// Written beside the model when the project has points.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub points_file: Option<PathBuf>,
+    pub written: Written,
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub model: Option<VoxModel>,
     /// In the exported file's cells.
-    pub points: Vec<Point>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub points: Option<Vec<Point>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<ExportedPart>,
+    /// The other files that were written.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub also_written: Vec<PathBuf>,
+    /// Files from an earlier export under this name that this one did not replace. Nothing
+    /// deletes them, and they no longer match.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left_from_before: Vec<PathBuf>,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 impl Session {
@@ -230,8 +281,19 @@ impl Session {
         Ok(summary::project(editor, editor.current(), self.file()?))
     }
 
-    pub fn shapes(&self) -> Result<Vec<ShapeSummary>> {
-        Ok(summary::shapes(self.editor()?.current()))
+    /// All shapes, or one part's.
+    pub fn shapes(&self, part: Option<&str>) -> Result<Vec<ShapeSummary>> {
+        let version = self.editor()?.current();
+        let mut shapes = summary::shapes(version);
+        if let Some(part) = part {
+            let part = version.project.part(part)?;
+            let inside: HashSet<&str> = part.shapes.iter().map(|shape| shape.id.as_str()).collect();
+            shapes.retain(|shape| {
+                let id = shape.spec.id.as_deref();
+                id.is_some_and(|id| inside.contains(id))
+            });
+        }
+        Ok(shapes)
     }
 
     /// Like [`Self::describe`] and [`Self::shapes`], with what is being dragged: for the window.
@@ -252,13 +314,109 @@ impl Session {
             .map(|(path, workspace)| workspace.absolute(path)))
     }
 
+    /// Read the files that operations take parts from. To be done before they are applied.
+    pub fn load(&self, operations: &mut [Operation]) -> Result<()> {
+        let mut library = Library::default();
+        let count = operations.len();
+        for (number, operation) in operations.iter_mut().enumerate() {
+            let Some((file, loaded)) = operation.file() else {
+                continue;
+            };
+            let project = library.read(self.workspace()?, file);
+            let project = project.map_err(|error| match count {
+                1 => error,
+                _ => error.within(format!(
+                    "operation {} of {count}, so none were applied",
+                    number + 1
+                )),
+            })?;
+            loaded.0 = Some(project);
+        }
+        Ok(())
+    }
+
+    /// Write a part to a project file of its own, from which it can be exchanged into others.
+    pub fn save_part(
+        &self,
+        part: &str,
+        file: &str,
+        with_attached: bool,
+        overwrite: bool,
+    ) -> Result<SavedPart> {
+        self.save_part_into(self.workspace()?, part, file, with_attached, overwrite)
+    }
+
+    /// Save a part in another folder, for a person who chose one.
+    pub fn save_part_to(
+        &self,
+        folder: &Path,
+        part: &str,
+        file: &str,
+        with_attached: bool,
+        overwrite: bool,
+    ) -> Result<SavedPart> {
+        let workspace = Workspace::open(folder)?;
+        self.save_part_into(&workspace, part, file, with_attached, overwrite)
+    }
+
+    fn save_part_into(
+        &self,
+        workspace: &Workspace,
+        part: &str,
+        file: &str,
+        with_attached: bool,
+        overwrite: bool,
+    ) -> Result<SavedPart> {
+        let (project, became_voxels) = take_out(self.editor()?.project(), part, with_attached)?;
+        let path = workspace.resolve(file, PROJECT_EXTENSION)?;
+        if self
+            .file()?
+            .is_some_and(|open| open == workspace.absolute(&path))
+        {
+            return Err(Error::conflict(format!(
+                "{} is the project that is open: save the part under another file name",
+                path.display()
+            )));
+        }
+        let text = to_text(&project)?;
+        if workspace.exists(&path)
+            && !overwrite
+            && workspace.read_text(&path, MAX_PROJECT_BYTES)? != text
+        {
+            return Err(Error::conflict(format!(
+                "{} already exists: use another file name, or overwrite: true to replace it",
+                path.display()
+            )));
+        }
+        let replaced = workspace.write(&path, text.as_bytes())?;
+        Ok(SavedPart {
+            written: Written {
+                file: workspace.absolute(&path),
+                replaced,
+            },
+            parts: project.parts.into_iter().map(|part| part.name).collect(),
+            became_voxels,
+        })
+    }
+
     pub fn apply(&mut self, by: Author, operations: &[Operation]) -> Result<Edited> {
         let editor = self.editor_mut()?;
-        let ids = editor.apply(by, operations)?;
+        let touched = editor.apply(by, operations)?;
         let effects = summary::effects(editor.current());
-        let shapes = effects.filter(|effect| ids.contains(&effect.id)).collect();
+        let shapes = effects.filter(|effect| {
+            let arrived = || {
+                let mut arrivals = touched.arrivals.iter();
+                arrivals.any(|arrival| arrival.ids.contains(&effect.id))
+            };
+            let idle = effect.warning.is_some();
+            touched.ids.contains(&effect.id)
+                || idle && (touched.moved.contains(&effect.id) || arrived())
+        });
         Ok(Edited {
-            shapes,
+            shapes: shapes.collect(),
+            moved_shapes: touched.moved.len(),
+            arrivals: touched.arrivals.clone(),
+            became_voxels: touched.became_voxels.clone(),
             model: summary::model(editor.current()),
         })
     }
@@ -276,55 +434,137 @@ impl Session {
         Ok(travelled(editor, steps))
     }
 
-    pub fn capture(&self, options: &PictureOptions) -> Result<Picture> {
-        let editor = &self.current()?.editor;
-        let project = editor.project();
-        picture(
-            &editor.built().grid,
-            &project.palette,
-            &project.points,
-            options,
-        )
+    /// `moment` is a clip and a time in it.
+    pub fn parts(&self, pose: Option<&Value>, moment: Option<(&str, f64)>) -> Result<PartsSummary> {
+        parts::parts(self.editor()?.current(), pose, moment)
+    }
+
+    /// A pose or clip as the window plays it, with what is being dragged.
+    pub fn motion(&self, watched: &Watched) -> Result<Motion> {
+        let shown = self.editor()?.shown();
+        motion(&shown.project, &shown.built, watched)
+    }
+
+    /// One clip, or all of them.
+    pub fn clips(&self, name: Option<&str>) -> Result<BTreeMap<String, Clip>> {
+        let project = self.editor()?.project();
+        Ok(match name {
+            Some(name) => [(name.to_owned(), project.clip(name)?.clone())].into(),
+            None => project.clips.clone(),
+        })
+    }
+
+    /// The project does not change, whatever `look` exchanges.
+    /// With a clip and no single moment of it, a strip.
+    pub fn capture(&self, request: &PictureRequest, look: &Look) -> Result<Captured> {
+        let version = self.editor()?.current();
+        let exchanged = looking::exchanged(version, look, |file| {
+            Library::default().read(self.workspace()?, file)
+        })?;
+        let scene = |at| {
+            let new = exchanged.version.as_ref();
+            looking::scene(version, new, look, &exchanged.gone, at)
+        };
+        // The new parts may bring the clip, or only parts that are left off were in it.
+        let mut projects = exchanged
+            .version
+            .iter()
+            .chain([version])
+            .map(|v| &v.project);
+        let has_clip = |project: &&Project| {
+            let name = look.clip.as_ref();
+            name.is_some_and(|name| project.clips.contains_key(name))
+        };
+        let project = projects.find(has_clip).unwrap_or(&version.project);
+        let is_clip = look.clip.is_some() || !look.times.is_empty();
+        let picture = match look.at {
+            Some(at) => {
+                let one = Look {
+                    times: vec![at],
+                    ..look.clone()
+                };
+                if !look.times.is_empty() {
+                    return Err(Error::invalid(
+                        "give at for one moment or times for a strip, but not both",
+                    ));
+                }
+                looking::moments(project, &one)?;
+                picture(&scene(Some(at))?, &request.options()?)?
+            }
+            None if is_clip => {
+                let moments = looking::moments(project, look)?;
+                let scenes = moments.into_iter().map(|(at, markers)| {
+                    let title = format!("{:.2} S", at);
+                    Ok((title, markers.join(" "), scene(Some(at))?))
+                });
+                strip(
+                    &scenes.collect::<Result<Vec<_>>>()?,
+                    &request.strip_options()?,
+                )?
+            }
+            None => picture(&scene(None)?, &request.options()?)?,
+        };
+        Ok(Captured {
+            picture,
+            arrivals: exchanged.arrivals,
+        })
     }
 
     pub fn write_picture(&self, file: &str, png: &[u8]) -> Result<Written> {
         self.write(file, PICTURE_EXTENSION, png)
     }
 
-    pub fn export_vox(&self, file: &str) -> Result<Exported> {
-        self.export_vox_into(self.workspace()?, file)
+    /// `file` ends in `.vox`. The other files an export needs go beside it, under its name.
+    pub fn export(&self, file: &str, choice: &Choice) -> Result<Exported> {
+        self.export_into(self.workspace()?, file, choice)
     }
 
     /// Export into another folder, for a person who chose one.
-    pub fn export_vox_to(&self, folder: &Path, file: &str) -> Result<Exported> {
-        self.export_vox_into(&Workspace::open(folder)?, file)
+    pub fn export_to(&self, folder: &Path, file: &str, choice: &Choice) -> Result<Exported> {
+        self.export_into(&Workspace::open(folder)?, file, choice)
     }
 
-    fn export_vox_into(&self, workspace: &Workspace, file: &str) -> Result<Exported> {
-        let editor = &self.current()?.editor;
-        let project = editor.project();
-        let vox = to_vox(&editor.built().grid, &project.palette)?;
+    fn export_into(&self, workspace: &Workspace, file: &str, choice: &Choice) -> Result<Exported> {
+        let version = self.editor()?.current();
         let path = workspace.resolve(file, VOX_EXTENSION)?;
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let stem = name.trim_end_matches(VOX_EXTENSION);
-        let beside = path.with_file_name(format!("{stem}{POINTS_EXTENSION}"));
+        let mut bundle = bundle(&version.project, &version.built, stem, choice)?;
 
-        let points = in_file(&project.points, &vox);
-        let replaced = workspace.write(&path, &vox.bytes)?;
-        // Points left over from an earlier export would be wrong, so those are replaced too.
-        let wanted = !points.is_empty() || workspace.exists(&beside);
-        if wanted {
-            let text = to_points_file(&points, &vox, &name);
-            workspace.write(&beside, text.as_bytes())?;
-        }
-        Ok(Exported {
-            written: Written {
+        let mut written = Vec::new();
+        for (name, bytes) in &bundle.files {
+            let path = path.with_file_name(name);
+            // Points left over from an earlier export would be wrong, so those are replaced
+            // even with none. Otherwise a model without any needs no file for them.
+            let needless = name.ends_with(".points.json") && bundle.parts[0].points.is_empty();
+            if needless && !workspace.exists(&path) {
+                continue;
+            }
+            let replaced = workspace.write(&path, bytes)?;
+            written.push(Written {
                 file: workspace.absolute(&path),
                 replaced,
-            },
-            vox,
-            points_file: wanted.then(|| workspace.absolute(&beside)),
+            });
+        }
+        let left = bundle
+            .leftovers
+            .iter()
+            .map(|name| path.with_file_name(name));
+        let left = left.filter(|path| workspace.exists(path));
+        let left_from_before = left.map(|path| workspace.absolute(&path)).collect();
+        let only = match &bundle.parts[..] {
+            [_] => bundle.parts.pop(),
+            _ => None,
+        };
+        let (model, points) = only.map(|part| (part.about, part.points)).unzip();
+        let main = written.remove(0);
+        Ok(Exported {
+            written: main,
+            model,
             points,
+            parts: bundle.parts,
+            also_written: written.into_iter().map(|written| written.file).collect(),
+            left_from_before,
         })
     }
 

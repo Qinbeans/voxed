@@ -32,6 +32,9 @@ pub struct PaintVoxels {
     pub cells: Vec<Cell>,
     /// Name of a palette colour.
     pub color: String,
+    /// The part to paint. Default: the one that sits on nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
     /// "add" (default) also fills empty cells; "recolor" colours only filled ones.
     #[serde(default)]
     pub mode: PaintMode,
@@ -42,6 +45,9 @@ pub struct PaintVoxels {
 pub struct EraseVoxels {
     /// The cells to empty, as [[x, y, z], ...].
     pub cells: Vec<Cell>,
+    /// The part to empty them in. Default: the one that sits on nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
 }
 
 pub fn paint(project: &mut Project, paint: &PaintVoxels) -> Result<String> {
@@ -50,15 +56,18 @@ pub fn paint(project: &mut Project, paint: &PaintVoxels) -> Result<String> {
         PaintMode::Add => Mode::Add,
         PaintMode::Recolor => Mode::Recolor,
     };
-    stroke(project, &paint.cells, mode, Some(&paint.color))
+    let part = project.part_or_root(paint.part.as_deref())?;
+    stroke(project, part, &paint.cells, mode, Some(&paint.color))
 }
 
 pub fn erase(project: &mut Project, erase: &EraseVoxels) -> Result<String> {
-    stroke(project, &erase.cells, Mode::Cut, None)
+    let part = project.part_or_root(erase.part.as_deref())?;
+    stroke(project, part, &erase.cells, Mode::Cut, None)
 }
 
 fn stroke(
     project: &mut Project,
+    part: usize,
     cells: &[Cell],
     mode: Mode,
     color: Option<&String>,
@@ -69,7 +78,7 @@ fn stroke(
         ));
     }
     let id = free_id(project, "voxels");
-    let shapes = project.shapes_mut();
+    let shapes = &mut project.parts[part].shapes;
     let joins = shapes.last().is_some_and(|last| {
         matches!(last.geometry, Geometry::Voxels { .. })
             && last.mode == mode

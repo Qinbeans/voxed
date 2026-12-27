@@ -34,6 +34,41 @@ impl Bounds {
         }
     }
 
+    /// The cells that positions reach into, or `None` without any. Rounding does not add a
+    /// cell.
+    pub fn around(positions: impl IntoIterator<Item = [f64; 3]>) -> Option<Self> {
+        const SLACK: f64 = 1e-6;
+        let extremes = positions
+            .into_iter()
+            .map(|position| (position, position))
+            .reduce(|(low, high), (position, _)| {
+                (
+                    std::array::from_fn(|i| low[i].min(position[i])),
+                    std::array::from_fn(|i| high[i].max(position[i])),
+                )
+            });
+        extremes.map(|(low, high)| Self {
+            min: low.map(|n| (n + SLACK).floor() as i32),
+            max: high.map(|n| (n - SLACK).ceil() as i32),
+        })
+    }
+
+    /// The box in both, or `None` when they do not share a cell.
+    pub fn intersection(self, other: Self) -> Option<Self> {
+        let both = Self {
+            min: std::array::from_fn(|i| self.min[i].max(other.min[i])),
+            max: std::array::from_fn(|i| self.max[i].min(other.max[i])),
+        };
+        both.size().iter().all(|side| *side > 0).then_some(both)
+    }
+
+    pub fn cells(self) -> impl Iterator<Item = Cell> {
+        let Self { min, max } = self;
+        (min[0]..max[0]).flat_map(move |x| {
+            (min[1]..max[1]).flat_map(move |y| (min[2]..max[2]).map(move |z| [x, y, z]))
+        })
+    }
+
     pub fn moved(self, by: Cell) -> Self {
         let shift = |corner: Cell| std::array::from_fn(|i| corner[i] + by[i]);
         Self {

@@ -1,7 +1,10 @@
 //! Files for the game.
 
+mod bundle;
+mod clips;
 mod points;
+mod rig;
 mod vox;
 
-pub use points::{in_file, to_points_file};
-pub use vox::{VoxFile, to_vox};
+pub use bundle::{Bundle, Choice, ExportedPart, VOX_EXTENSION, bundle};
+pub use vox::{VoxFile, VoxModel, to_vox, to_vox_models};

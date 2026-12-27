@@ -16,11 +16,15 @@ const shown: Snapshot = {
 		triangles: 12,
 		undo_steps: 0,
 		redo_steps: 0,
+		parts: [{ name: "main" }],
 		points: [],
+		poses: {},
+		clips: [],
 		palette: [{ name: "wood", color: "#aa7744", voxels: 120 }],
 	},
 	shapes: [
 		{
+			position: 0,
 			id: "body",
 			kind: "box",
 			mode: "add",

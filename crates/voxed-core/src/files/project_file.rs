@@ -45,7 +45,25 @@ pub fn from_text(text: &str) -> Result<Project> {
             version.unwrap_or_default()
         )));
     }
+    points_into_part(&mut file)?;
     let project: Project = input::read(Value::Object(file))?;
     project.check()?;
     Ok(project)
+}
+
+/// Before there were several parts, points were listed beside the only one.
+fn points_into_part(file: &mut Map<String, Value>) -> Result<()> {
+    let Some(points) = file.remove("points") else {
+        return Ok(());
+    };
+    let parts = file.get_mut("parts").and_then(Value::as_array_mut);
+    let only = parts.and_then(|parts| match &mut parts[..] {
+        [Value::Object(part)] if !part.contains_key("points") => Some(part),
+        _ => None,
+    });
+    let only = only.ok_or_else(|| {
+        Error::invalid("`points` belongs in the part whose points they are, not beside `parts`")
+    })?;
+    only.insert("points".to_owned(), points);
+    Ok(())
 }

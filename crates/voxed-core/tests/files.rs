@@ -8,6 +8,7 @@ use common::{everything, operations};
 use serde_json::json;
 use voxed_core::editor::Author;
 use voxed_core::error::Kind;
+use voxed_core::export::Choice;
 use voxed_core::files::{from_text, to_text};
 use voxed_core::session::Session;
 
@@ -37,11 +38,8 @@ fn files_that_would_lose_something_are_refused() {
     let text = to_text(everything().project()).unwrap();
     let newer = text.replace("\"version\": 1", "\"version\": 2");
     assert!(from_text(&newer).unwrap_err().message.contains("version 1"));
-    let unknown = text.replace(
-        "\"name\": \"main\"",
-        "\"name\": \"main\", \"joint\": [0, 0, 0]",
-    );
-    assert!(from_text(&unknown).unwrap_err().message.contains("joint"));
+    let unknown = text.replace("\"name\": \"main\"", "\"name\": \"main\", \"weight\": 3");
+    assert!(from_text(&unknown).unwrap_err().message.contains("weight"));
     let twice = text.replace("\"id\": \"ball\"", "\"id\": \"base\"");
     assert!(
         from_text(&twice)
@@ -105,22 +103,23 @@ fn paths_cannot_leave_the_folder() {
         "/x.vox",
         absolute.to_str().unwrap(),
     ] {
-        let error = session.export_vox(bad).unwrap_err();
+        let error = session.export(bad, &Choice::Whole).unwrap_err();
         assert_eq!(error.kind, Kind::OutsideFolder, "{bad}: {error}");
     }
     for bad in ["", ".vox", "x", "x.png", "x.vox/", "sub/", "x\0.vox"] {
-        assert!(session.export_vox(bad).is_err(), "{bad:?}");
+        assert!(session.export(bad, &Choice::Whole).is_err(), "{bad:?}");
     }
     assert!(!absolute.exists());
-    session.export_vox("new/sub/x.vox").unwrap();
+    session.export("new/sub/x.vox", &Choice::Whole).unwrap();
     session
-        .export_vox(
+        .export(
             folder
                 .canonicalize()
                 .unwrap()
                 .join("y.vox")
                 .to_str()
                 .unwrap(),
+            &Choice::Whole,
         )
         .unwrap();
     assert!(folder.join("new/sub/x.vox").exists() && folder.join("y.vox").exists());
@@ -160,7 +159,7 @@ fn links_cannot_lead_out_of_the_folder() {
         "keep.vox",
         "dangling.vox",
     ] {
-        assert!(session.export_vox(bad).is_err(), "{bad}");
+        assert!(session.export(bad, &Choice::Whole).is_err(), "{bad}");
     }
     assert_eq!(fs::read(secret.join("keep.vox")).unwrap(), b"keep");
     assert_eq!(fs::read_dir(&secret).unwrap().count(), 2);
@@ -170,7 +169,7 @@ fn links_cannot_lead_out_of_the_folder() {
 fn points_are_exported_in_the_files_own_cells() {
     let folder = tempfile::tempdir().unwrap();
     let mut session = session(folder.path());
-    session.export_vox("a.vox").unwrap();
+    session.export("a.vox", &Choice::Whole).unwrap();
     assert!(!folder.path().join("a.points.json").exists());
 
     // Growing the model downwards moves the crop, and the point with it.
@@ -179,7 +178,7 @@ fn points_are_exported_in_the_files_own_cells() {
         {"op": "set_point", "name": "grip", "position": [0.5, 0, 1]}
     ]);
     session.apply(Author::Person, &operations(grow)).unwrap();
-    session.export_vox("a.vox").unwrap();
+    session.export("a.vox", &Choice::Whole).unwrap();
     let read = || -> serde_json::Value {
         serde_json::from_slice(&fs::read(folder.path().join("a.points.json")).unwrap()).unwrap()
     };
@@ -189,7 +188,7 @@ fn points_are_exported_in_the_files_own_cells() {
     );
     let remove = json!([{"op": "remove_point", "name": "grip"}]);
     session.apply(Author::Person, &operations(remove)).unwrap();
-    session.export_vox("a.vox").unwrap();
+    session.export("a.vox", &Choice::Whole).unwrap();
     assert_eq!(read()["points"], json!({}));
 }
 
@@ -232,9 +231,9 @@ fn a_project_without_a_folder_can_be_edited_but_not_written() {
     assert!(session.save(Some("a.voxed.json"), false).is_err());
     assert!(session.open("a.voxed.json", true).is_err());
     assert!(session.create("a.voxed.json", None, true, true).is_err());
-    assert!(session.export_vox("a.vox").is_err());
+    assert!(session.export("a.vox", &Choice::Whole).is_err());
     session.save_in(chosen.path(), "a.voxed.json").unwrap();
-    session.export_vox("a.vox").unwrap();
+    session.export("a.vox", &Choice::Whole).unwrap();
 }
 
 #[test]

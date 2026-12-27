@@ -18,10 +18,13 @@ function snapshot(ids: string[], unsaved = false) {
 			triangles: 12,
 			undo_steps: unsaved ? 1 : 0,
 			redo_steps: 0,
+			parts: [{ name: "main" }],
 			points: [],
+			poses: {},
+			clips: [],
 			palette: [{ name: "wood", color: "#aa7744", voxels: 1 }],
 		},
-		shapes: ids.map((id) => ({ ...shape, id })),
+		shapes: ids.map((id, position) => ({ ...shape, id, position })),
 	};
 }
 
@@ -98,7 +101,14 @@ describe("ProjectStore", () => {
 
 function change(number: number, more: Partial<AgentChange> = {}): AgentChange {
 	const none = { added: [], changed: [], removed: [], renamed: [], reordered: false };
-	const difference = { ...none, palette: false, points: false, ...more.difference };
+	const difference = {
+		...none,
+		palette: false,
+		points: false,
+		parts: false,
+		clips: [],
+		...more.difference,
+	};
 	return { number, tool: "batch", opened: false, steps: [], ...more, difference };
 }
 
@@ -216,5 +226,38 @@ describe("ProjectStore, while an agent works", () => {
 		store.answerUnsaved("discard");
 		await opening;
 		expect(asked).toEqual([{ discard: false }, { discard: true }]);
+	});
+
+	it("goes on watching a clip that is changed, and stops when it is gone", async () => {
+		const clip = { name: "reload", duration: 1, loop: true, markers: [] };
+		let clips = [clip];
+		let steps = 12;
+		const replayed = vi.fn();
+		mockIPC((command) => {
+			if (command === "model_mesh") return new ArrayBuffer(8);
+			if (command === "replay_mesh") replayed();
+			const frames = Array.from({ length: steps }, (_, step) => ({ at: step / 12, parts: [] }));
+			if (command === "motion") return { frames, bounds: null };
+			const shown = snapshot(["a"]);
+			return { ...shown, project: { ...shown.project, clips } };
+		});
+		await store.load();
+		await store.watch({ kind: "clip", name: "reload" });
+		expect(store.player.playing).toBe(true);
+		expect(store.player.loop).toBe(true);
+		store.player.advance(500);
+
+		steps = 24;
+		const changed = difference({ clips: ["reload"] });
+		store.agentChanged(change(1, { difference: changed, steps: [["a"], ["a"]] }));
+		await expect.poll(() => store.player.last).toBe(23);
+		expect([store.player.step, store.player.playing]).toEqual([6, true]);
+		await expect.poll(() => store.activity?.text).toBe("Agent changed the clip reload");
+		// What is on screen stays, so the batch is not played back.
+		expect(replayed).not.toHaveBeenCalled();
+
+		clips = [];
+		store.agentChanged(change(2, { difference: changed }));
+		await expect.poll(() => store.player.watched).toBeNull();
 	});
 });

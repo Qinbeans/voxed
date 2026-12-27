@@ -24,8 +24,9 @@ fn change(state: &Shared, work: impl FnOnce(&mut Session) -> Result<()>) -> Answ
 /// Make changes, together or not at all, as one undo step.
 #[tauri::command(async)]
 pub fn apply(state: State<'_, Arc<Shared>>, operations: Vec<Value>) -> Answer<Snapshot> {
-    let operations = Operation::read_all(operations)?;
+    let mut operations = Operation::read_all(operations)?;
     change(&state, |session| {
+        session.load(&mut operations)?;
         session.apply(Author::Person, &operations).map(|_| ())
     })
 }

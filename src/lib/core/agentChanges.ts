@@ -19,8 +19,8 @@ export function touched({ difference }: AgentChange): string[] {
 export function describe({ tool, difference, opened }: AgentChange): string | null {
 	if (opened) return text.did(text.opened);
 	if (tool === "save_project") return text.did(text.saved);
-	const { added, changed, removed, renamed, reordered, palette, points } = difference;
-	const parts = [
+	const { added, changed, removed, renamed, reordered, palette, points, parts, clips } = difference;
+	const told = [
 		added.length > 0 && text.added(some(added)),
 		changed.length > 0 && text.changed(some(changed)),
 		removed.length > 0 && text.removed(some(removed)),
@@ -28,9 +28,11 @@ export function describe({ tool, difference, opened }: AgentChange): string | nu
 		reordered && text.reordered,
 		palette && text.palette,
 		points && text.points,
+		parts && text.parts,
+		clips.length > 0 && text.clips(some(clips)),
 	].filter((part) => part !== false);
-	if (parts.length === 0) return null;
-	const what = parts.join(", ");
+	if (told.length === 0) return null;
+	const what = told.join(", ");
 	if (tool === "undo") return text.did(`${text.undid}: ${what}`);
 	if (tool === "redo") return text.did(`${text.redid}: ${what}`);
 	return text.did(what);

@@ -4,14 +4,17 @@ mod directions;
 mod fill;
 mod geometry;
 mod mirror;
+mod placing;
 mod repeat;
 mod section;
 mod shape;
 mod spec;
+mod split;
 
 pub use directions::{Axis, Direction};
 pub use geometry::{Block, Geometry};
 pub use mirror::{Mirror, Reflection};
+pub use placing::{Anchor, Placing, turn};
 pub use repeat::Repeat;
 pub use section::{Section, Thickness};
 pub use shape::{Mode, Shape};

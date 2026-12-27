@@ -9,10 +9,13 @@ import {
 	AgentStatusSchema,
 	type Exported,
 	ExportedSchema,
+	type Motion,
+	MotionSchema,
 	type Operation,
 	type Snapshot,
 	SnapshotSchema,
 	type Vec3,
+	type Watched,
 } from "./types";
 
 async function snapshotFrom(command: string, args?: Record<string, unknown>): Promise<Snapshot> {
@@ -28,6 +31,8 @@ async function maybeSnapshotFrom(
 
 export const snapshot = () => snapshotFrom("snapshot");
 export const modelMesh = () => invoke<ArrayBuffer>("model_mesh");
+export const motion = async (watched: Watched): Promise<Motion> =>
+	MotionSchema.parse(await invoke("motion", { watched }));
 export const shapeAt = (cell: Vec3) => invoke<string | null>("shape_at", { cell });
 
 /** The model partway through an agent's batch. Null when something newer has happened. */

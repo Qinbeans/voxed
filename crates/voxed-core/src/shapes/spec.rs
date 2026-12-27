@@ -62,6 +62,9 @@ pub struct ShapeSpec {
     /// Name to edit it by later, such as "lid". Left out, one like "box-3" is made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// The part to add it to. Default: the one that sits on nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
     pub kind: Kind,
     /// "add" (default) fills cells, "cut" empties them, "recolor" changes only the colour of
     /// cells already filled.
@@ -278,6 +281,12 @@ impl TryFrom<ShapeSpec> for Shape {
             Some(id) => format!("shape {id:?}"),
             None => format!("new {}", spec.kind.name()),
         };
+        if spec.part.is_some() {
+            return Err(Error::invalid(
+                "a shape in a file has no `part`: it is in the part that lists it",
+            )
+            .within(place(&spec.id)));
+        }
         let shape = spec.geometry().and_then(|geometry| {
             let shape = Self {
                 id: spec.id.clone().unwrap_or_default(),
@@ -306,6 +315,7 @@ impl From<Shape> for ShapeSpec {
         };
         let mut spec = Self {
             id: Some(shape.id),
+            part: None,
             kind,
             mode: shape.mode,
             color: shape.color,

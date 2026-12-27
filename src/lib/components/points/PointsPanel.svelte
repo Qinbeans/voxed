@@ -11,13 +11,15 @@
 	const text = strings.points;
 	let name = $state("");
 	const points = $derived(project.project?.points ?? []);
+	const part = $derived(project.activePart);
+	const several = $derived(project.parts.length > 1);
 
 	async function add(event: SubmitEvent) {
 		event.preventDefault();
 		// Setting a name that exists would move that point instead of adding one.
 		const given = name.trim();
-		if (!given || points.some((point) => point.name === given)) return;
-		if (await project.apply({ op: "set_point", name: given, position: [0, 0, 0] })) name = "";
+		if (!given || points.some((point) => point.name === given && point.part === part)) return;
+		if (await project.apply({ op: "set_point", part, name: given, position: [0, 0, 0] })) name = "";
 	}
 </script>
 
@@ -32,15 +34,20 @@
 		/>
 		<Button type="submit" variant="ghost" size="icon-sm" aria-label={text.add}><Plus /></Button>
 	</form>
-	{#each points as point (point.name)}
+	{#each points as point (`${point.part}/${point.name}`)}
 		<div class="mb-2 flex flex-col gap-1 px-1">
 			<div class="flex items-center justify-between text-sm">
-				<span class="truncate">{point.name}</span>
+				<span class="truncate">
+					{point.name}
+					{#if several}
+						<span class="text-xs text-muted-foreground">{point.part}</span>
+					{/if}
+				</span>
 				<Button
 					variant="ghost"
 					size="icon-xs"
 					aria-label={`${text.remove} ${point.name}`}
-					onclick={() => project.apply({ op: "remove_point", name: point.name })}
+					onclick={() => project.apply({ op: "remove_point", part: point.part, name: point.name })}
 				>
 					<X />
 				</Button>
@@ -49,7 +56,8 @@
 				label={point.name}
 				value={point.position}
 				step={0.5}
-				oncommit={(position) => project.apply({ op: "set_point", name: point.name, position })}
+				oncommit={(position) =>
+					project.apply({ op: "set_point", part: point.part, name: point.name, position })}
 			/>
 		</div>
 	{:else}

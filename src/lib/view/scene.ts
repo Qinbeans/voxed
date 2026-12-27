@@ -1,12 +1,10 @@
 import {
 	AxesHelper,
 	Box3,
-	BufferGeometry,
 	ColorManagement,
 	GridHelper,
 	Group,
 	LinearSRGBColorSpace,
-	type Material,
 	Mesh,
 	MeshBasicMaterial,
 	OrthographicCamera,
@@ -17,11 +15,11 @@ import {
 	WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { Bounds, Point, Shape, Vec3 } from "$lib/core/types";
+import type { Bounds, PartPlaces, Point, Shape, Vec3 } from "$lib/core/types";
 import { type ViewName, viewDirection } from "./angles";
 import type { AxisPixels, Handle, Pixels } from "./drag";
 import { Handles } from "./handles";
-import { modelGeometry } from "./modelMesh";
+import { partGeometries } from "./modelMesh";
 import {
 	agentMarks,
 	disposeAll,
@@ -62,10 +60,13 @@ export class ModelView {
 	readonly #scene = new Scene();
 	readonly #camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, DISTANCE * 2);
 	readonly #controls: OrbitControls;
-	readonly #model = new Mesh<BufferGeometry, Material>(
-		new BufferGeometry(),
-		new MeshBasicMaterial({ vertexColors: true }),
-	);
+	/** One mesh for each part, in the project's order. */
+	readonly #model = new Group();
+	readonly #paint = new MeshBasicMaterial({ vertexColors: true });
+	/** Where each part stands, or null when all are as modelled. */
+	#places: PartPlaces | null = null;
+	/** Around everything a clip reaches. */
+	#reach: Bounds | null = null;
 	readonly #handles = new Handles();
 	readonly #events: SceneEvents;
 	readonly #resizes: ResizeObserver;
@@ -109,8 +110,13 @@ export class ModelView {
 	}
 
 	setModel(bytes: ArrayBuffer | null, bounds: Bounds | null): void {
-		this.#model.geometry.dispose();
-		this.#model.geometry = bytes ? modelGeometry(bytes) : new BufferGeometry();
+		this.#clearModel();
+		for (const geometry of bytes ? partGeometries(bytes) : []) {
+			const mesh = new Mesh(geometry, this.#paint);
+			mesh.matrixAutoUpdate = false;
+			this.#model.add(mesh);
+		}
+		this.#placeParts();
 		this.#bounds = bounds;
 		if (this.#kept && bounds && !this.#kept.containsBox(boxOf(bounds))) {
 			this.look(null);
@@ -119,19 +125,34 @@ export class ModelView {
 		this.#redraw();
 	}
 
+	/**
+	 * Stand the parts somewhere else, or with null as they are modelled. Outlines, handles and
+	 * points are where the model was made, so they are hidden meanwhile.
+	 */
+	setPlaces(places: PartPlaces | null, reach: Bounds | null): void {
+		this.#places = places;
+		this.#reach = reach;
+		this.#placeParts();
+		this.#showOverlays();
+		this.#redraw();
+	}
+
 	setSelection(shape: Shape | null): void {
 		this.#outline = this.#replace(this.#outline, selectionOutline(shape));
 		this.#handles.show(shape);
+		this.#showOverlays();
 		this.#redraw();
 	}
 
 	setPoints(points: readonly Point[]): void {
 		this.#labels = this.#replace(this.#labels, pointLabels(points));
+		this.#showOverlays();
 		this.#redraw();
 	}
 
 	/** Point out where an agent did something, for a moment. */
 	flash(places: readonly Bounds[]): void {
+		if (this.#places) return;
 		const group = agentMarks(places);
 		this.#scene.add(group);
 		const now = performance.now();
@@ -153,7 +174,7 @@ export class ModelView {
 	/** Look from a named place, or from where one is, with the whole model in view. */
 	look(from: ViewName | null): void {
 		this.#kept = null;
-		const { min, max } = this.#bounds ?? NOTHING;
+		const { min, max } = this.#reach ?? this.#bounds ?? NOTHING;
 		const middle = new Vector3(...min).add(new Vector3(...max)).multiplyScalar(0.5);
 		const size = new Vector3(...max).sub(new Vector3(...min));
 		const direction = from
@@ -186,8 +207,30 @@ export class ModelView {
 		this.setSelection(null);
 		this.setPoints([]);
 		cancelAnimationFrame(this.#frame);
-		this.#model.geometry.dispose();
+		this.#clearModel();
+		this.#paint.dispose();
 		this.#renderer.dispose();
+	}
+
+	#clearModel(): void {
+		for (const mesh of this.#model.children) (mesh as Mesh).geometry.dispose();
+		this.#model.clear();
+	}
+
+	#placeParts(): void {
+		for (const [number, mesh] of this.#model.children.entries()) {
+			const place = this.#places?.[number];
+			if (place) mesh.matrix.set(...place, 0, 0, 0, 1);
+			else mesh.matrix.identity();
+			mesh.matrixWorldNeedsUpdate = true;
+		}
+	}
+
+	#showOverlays(): void {
+		const visible = this.#places === null;
+		this.#outline.visible = visible;
+		this.#labels.visible = visible;
+		this.#handles.group.visible = visible;
 	}
 
 	#replace(old: Group, next: Group): Group {
@@ -254,6 +297,7 @@ export class ModelView {
 	}
 
 	#handleAt(event: PointerEvent): Handle | null {
+		if (this.#places) return null;
 		const [hit] = this.#rayAt(event).intersectObjects(this.#handles.meshes);
 		return hit ? this.#handles.handleOf(hit.object) : null;
 	}
@@ -262,7 +306,8 @@ export class ModelView {
 		const [hit] = this.#rayAt(event).intersectObject(this.#model);
 		if (!hit?.face) return null;
 		// Half a voxel into the face that was hit is the middle of its cell.
-		const { x, y, z } = hit.point.addScaledVector(hit.face.normal, -0.5);
+		const modelled = hit.object.worldToLocal(hit.point);
+		const { x, y, z } = modelled.addScaledVector(hit.face.normal, -0.5);
 		return [Math.floor(x), Math.floor(y), Math.floor(z)];
 	}
 

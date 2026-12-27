@@ -2,3 +2,6 @@
 
 pub mod limits;
 pub mod starter_palette;
+
+/// How many times a second a clip steps, as models do in the game.
+pub const POSES_PER_SECOND: f64 = 12.0;

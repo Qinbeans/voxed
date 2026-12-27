@@ -1,8 +1,10 @@
 //! What is different between two states of a project, for telling and showing somebody else.
 
+use std::collections::{BTreeSet, HashMap};
+
 use serde::Serialize;
 
-use super::Project;
+use super::{Part, Point, Project};
 use crate::shapes::Shape;
 
 /// Shapes by id. A renamed one is only in `renamed`, even when it also changed.
@@ -17,6 +19,10 @@ pub struct Difference {
     pub reordered: bool,
     pub palette: bool,
     pub points: bool,
+    /// Which parts there are, what they sit on, which shapes are in them, or the poses.
+    pub parts: bool,
+    /// Clips that are new, changed or gone.
+    pub clips: Vec<String>,
 }
 
 impl Difference {
@@ -28,7 +34,9 @@ impl Difference {
 
         let mut difference = Self {
             palette: before.palette != after.palette,
-            points: before.points != after.points,
+            points: !before.points().map(named).eq(after.points().map(named)),
+            parts: before.poses != after.poses || !divided_alike(before, after),
+            clips: changed_clips(before, after),
             ..Self::default()
         };
         let mut kept = Vec::new();
@@ -50,7 +58,8 @@ impl Difference {
                 None => difference.added.push(shape.id.clone()),
             }
         }
-        difference.reordered = !kept.is_sorted();
+        // Shapes that go to another part change places too.
+        difference.reordered = !difference.parts && !kept.is_sorted();
         let gone = old.iter().filter(|shape| !in_new(&shape.id));
         difference.removed = gone
             .filter(|shape| !difference.renamed.iter().any(|(was, _)| *was == shape.id))
@@ -81,8 +90,55 @@ impl Difference {
             (self.reordered, "changed the order of the shapes"),
             (self.palette, "changed the palette"),
             (self.points, "changed the points"),
+            (self.parts, "changed the parts"),
         ];
         told.extend(rest.iter().filter(|(is, _)| *is).map(|(_, t)| (*t).into()));
+        if !self.clips.is_empty() {
+            told.push(format!(
+                "changed the clips {}",
+                crate::error::list(&self.clips)
+            ));
+        }
         told.join("; ")
     }
+}
+
+fn changed_clips(before: &Project, after: &Project) -> Vec<String> {
+    let names: BTreeSet<&String> = before.clips.keys().chain(after.clips.keys()).collect();
+    let changed = names.into_iter();
+    changed
+        .filter(|name| before.clips.get(*name) != after.clips.get(*name))
+        .cloned()
+        .collect()
+}
+
+fn named<'a>((part, point): (&'a Part, &'a Point)) -> (&'a str, &'a Point) {
+    (part.name.as_str(), point)
+}
+
+/// The same parts, in the same places, with the same shapes apart from new and old ones.
+fn divided_alike(before: &Project, after: &Project) -> bool {
+    let about = |part: &Part| {
+        (
+            part.name.clone(),
+            part.on.clone(),
+            part.mount.clone(),
+            part.joint,
+        )
+    };
+    let homes = |project: &Project| -> HashMap<String, usize> {
+        let parts = project.parts.iter().enumerate();
+        let shapes = parts
+            .flat_map(|(number, part)| part.shapes.iter().map(move |s| (s.id.clone(), number)));
+        shapes.collect()
+    };
+    let (old, new) = (homes(before), homes(after));
+    before
+        .parts
+        .iter()
+        .map(about)
+        .eq(after.parts.iter().map(about))
+        && old
+            .iter()
+            .all(|(id, home)| new.get(id).is_none_or(|now| now == home))
 }

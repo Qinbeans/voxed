@@ -37,3 +37,24 @@ pub fn everything() -> Editor {
         {"op": "paint_voxels", "color": "oil-black", "cells": [[-3, 2, 5], [16, 2, 5]]}
     ]))
 }
+
+/// A body with a stock that folds, and a handguard that carries a light. Nothing overlaps, and
+/// the folded stock runs along the body's right side.
+#[allow(dead_code)]
+pub fn gun() -> Value {
+    json!([
+        {"op": "edit_part", "name": "main", "new_name": "body"},
+        {"op": "add_shape", "id": "frame", "kind": "box", "color": "gunmetal", "at": [0, 0, 0], "size": [3, 12, 8]},
+        {"op": "set_point", "name": "stock", "position": [2, 0, 4]},
+        {"op": "set_point", "name": "front", "position": [2, 12, 5]},
+        {"op": "set_point", "name": "muzzle", "position": [2, 24, 5.5]},
+        {"op": "add_part", "name": "stock", "on": {"part": "body", "point": "stock"}, "joint": [3, 0, 4]},
+        {"op": "add_shape", "part": "stock", "id": "arm", "kind": "box", "color": "steel", "at": [0, -10, 2], "size": [3, 10, 4]},
+        {"op": "add_part", "name": "handguard", "on": {"part": "body", "point": "front"}},
+        {"op": "add_shape", "part": "handguard", "id": "guard", "kind": "box", "color": "oil-black", "at": [1, 12, 3], "size": [1, 10, 4], "mirror": {"x": 2}},
+        {"op": "set_point", "part": "handguard", "name": "rail", "position": [0, 14, 5]},
+        {"op": "add_part", "name": "light", "on": {"part": "handguard", "point": "rail"}},
+        {"op": "add_shape", "part": "light", "id": "lamp", "kind": "box", "color": "bone", "at": [-1, 14, 4], "size": [2, 4, 2]},
+        {"op": "set_pose", "name": "folded", "parts": {"stock": {"turn": [0, 0, 180]}}}
+    ])
+}

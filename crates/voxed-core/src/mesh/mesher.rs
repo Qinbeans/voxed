@@ -49,11 +49,26 @@ impl Mesh {
 type Look = Option<(u8, [u8; 4])>;
 
 pub fn mesh(grid: &VoxelGrid) -> Result<Mesh> {
+    mesh_within(grid, MAX_QUADS)
+}
+
+/// One mesh for each grid, with the limit on all of them together.
+pub fn meshes<'a>(grids: impl IntoIterator<Item = &'a VoxelGrid>) -> Result<Vec<Mesh>> {
+    let mut left = MAX_QUADS;
+    let meshes = grids.into_iter().map(|grid| {
+        let mesh = mesh_within(grid, left)?;
+        left -= mesh.quads.len();
+        Ok(mesh)
+    });
+    meshes.collect()
+}
+
+fn mesh_within(grid: &VoxelGrid, most: usize) -> Result<Mesh> {
     let mut mesh = Mesh::default();
     for (index, face) in FACES.iter().enumerate() {
         for slice in 0..grid.bounds().size()[face.axis] {
             collect(grid, index, slice, &mut mesh.quads);
-            if mesh.quads.len() > MAX_QUADS {
+            if mesh.quads.len() > most {
                 return Err(Error::too_large(format!(
                     "the model's surface needs more than {MAX_QUADS} rectangles; make it \
                      smaller or less broken up"

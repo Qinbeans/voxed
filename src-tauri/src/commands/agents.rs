@@ -34,8 +34,8 @@ pub fn replay_mesh(shared: State<'_, Arc<Shared>>, number: u64, step: usize) -> 
     let version = shared.replayed(number, step).map(Version::of);
     let bytes = version.and_then(|version| {
         let version = version.ok()?;
-        let mesh = version.mesh().ok()?;
-        Some(to_buffers(mesh, &version.project.palette))
+        let meshes = version.meshes().ok()?;
+        Some(to_buffers(meshes, &version.project.palette))
     });
     Response::new(bytes.unwrap_or_default())
 }

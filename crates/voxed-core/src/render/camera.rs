@@ -1,5 +1,7 @@
 //! Where a picture is taken from.
 
+use crate::posing::sin_cos;
+
 /// Named places to look from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
@@ -72,13 +74,4 @@ impl Camera {
     pub fn project(&self, point: [f64; 3]) -> [f64; 3] {
         [self.right, self.up, self.back].map(|axis| (0..3).map(|i| axis[i] * point[i]).sum())
     }
-}
-
-/// Exact at right angles, so that straight views have straight edges.
-fn sin_cos(degrees: f64) -> (f64, f64) {
-    let turned = degrees.rem_euclid(360.0);
-    if turned % 90.0 == 0.0 {
-        return [(0.0, 1.0), (1.0, 0.0), (0.0, -1.0), (-1.0, 0.0)][(turned / 90.0) as usize];
-    }
-    degrees.to_radians().sin_cos()
 }

@@ -11,12 +11,13 @@ use common::{everything, model};
 use serde_json::json;
 use voxed_core::editor::Editor;
 use voxed_core::mesh::{mesh, to_buffers};
-use voxed_core::render::{Image, PictureRequest, Shot, picture};
+use voxed_core::posing::Placement;
+use voxed_core::render::{Image, PictureRequest, Scene, Shot, picture};
 
 #[test]
 fn a_mesh_encloses_exactly_the_voxels() {
     let editor = everything();
-    let mesh = mesh(&editor.built().grid).unwrap();
+    let mesh = mesh(&editor.built().parts[0].grid).unwrap();
     // Signed volume: right only if there are no holes and every face looks outwards.
     let six_times: i64 = mesh
         .quads
@@ -31,7 +32,7 @@ fn a_mesh_encloses_exactly_the_voxels() {
                 + a[2] * (b[0] * c[1] - b[1] * c[0])
         })
         .sum();
-    assert_eq!(six_times, 6 * editor.built().grid.count() as i64);
+    assert_eq!(six_times, 6 * editor.built().parts[0].grid.count() as i64);
 }
 
 #[test]
@@ -39,20 +40,26 @@ fn a_plain_box_is_six_rectangles() {
     let editor = model(json!([
         {"op": "add_shape", "kind": "box", "color": "rust", "at": [0, 0, 0], "size": [9, 8, 7]}
     ]));
-    assert_eq!(mesh(&editor.built().grid).unwrap().triangle_count(), 12);
+    assert_eq!(
+        mesh(&editor.built().parts[0].grid)
+            .unwrap()
+            .triangle_count(),
+        12
+    );
 }
 
 fn draw(editor: &Editor, request: &PictureRequest) -> Image {
     let options = request.options().unwrap();
-    let grid = &editor.built().grid;
-    picture(
-        grid,
-        &editor.project().palette,
-        &editor.project().points,
-        &options,
-    )
-    .unwrap()
-    .image
+    picture(&scene(editor), &options).unwrap().image
+}
+
+fn scene(editor: &Editor) -> Scene<'_> {
+    let meshes = editor.current().meshes().unwrap().iter();
+    Scene {
+        palette: &editor.project().palette,
+        meshes: meshes.map(|mesh| (mesh, Placement::default())).collect(),
+        points: Vec::new(),
+    }
 }
 
 #[test]
@@ -174,8 +181,8 @@ fn a_model_that_is_all_surface_is_refused_rather_than_drawn() {
         }
     }
     let editor = model(json!(operations));
-    assert_eq!(editor.built().grid.count(), 81 * 81 * 81);
-    let error = mesh(&editor.built().grid).unwrap_err();
+    assert_eq!(editor.built().parts[0].grid.count(), 81 * 81 * 81);
+    let error = mesh(&editor.built().parts[0].grid).unwrap_err();
     assert!(error.message.contains("rectangles"), "{error}");
 }
 
@@ -183,15 +190,8 @@ fn a_model_that_is_all_surface_is_refused_rather_than_drawn() {
 fn picture_settings_are_checked() {
     let editor = everything();
     let refuse = |request: PictureRequest| {
-        let grid = &editor.built().grid;
-        let drawn = request.options().and_then(|options| {
-            picture(
-                grid,
-                &editor.project().palette,
-                &editor.project().points,
-                &options,
-            )
-        });
+        let options = request.options();
+        let drawn = options.and_then(|options| picture(&scene(&editor), &options));
         assert!(drawn.is_err());
     };
     let request = PictureRequest::default;
@@ -223,16 +223,17 @@ fn buffers_have_the_promised_layout() {
     let editor = model(json!([
         {"op": "add_shape", "kind": "box", "color": "hazard-yellow", "at": [2, 3, 4], "size": [1, 1, 1]}
     ]));
-    let bytes = to_buffers(
-        &mesh(&editor.built().grid).unwrap(),
-        &editor.project().palette,
-    );
+    let meshes = editor.current().meshes().unwrap();
+    let bytes = to_buffers(meshes, &editor.project().palette);
     let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
     assert_eq!((word(0), word(4)), (24, 36));
-    assert_eq!(bytes.len(), 8 + 24 * 16 + 36 * 4);
+    assert_eq!(word(8), 1);
+    assert_eq!(bytes.len(), 12 + 24 * 16 + 36 * 4 + 4);
+    // One part, which has all the triangles.
+    assert_eq!(word(bytes.len() - 4), 36);
     // The first face looks towards +x, so it lies at x = 3.
-    assert_eq!(f32::from_bits(word(8)), 3.0);
+    assert_eq!(f32::from_bits(word(12)), 3.0);
     // The top, in full light, has the palette's own colour.
-    assert_eq!(bytes[8 + 24 * 12 + 16 * 4..][..4], [0xd9, 0xa4, 0x1a, 255]);
-    assert!((0..36).all(|i| word(8 + 24 * 16 + i * 4) < 24));
+    assert_eq!(bytes[12 + 24 * 12 + 16 * 4..][..4], [0xd9, 0xa4, 0x1a, 255]);
+    assert!((0..36).all(|i| word(12 + 24 * 16 + i * 4) < 24));
 }

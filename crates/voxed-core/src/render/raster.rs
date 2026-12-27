@@ -1,8 +1,9 @@
-//! Fill a mesh's triangles into a picture, nearest first.
+//! Fill the triangles of meshes into a picture, nearest first.
 
 use super::{Camera, Image};
 use crate::document::Palette;
-use crate::mesh::{FACES, Mesh, OPENNESS};
+use crate::mesh::{FACES, Face, Mesh, OPENNESS};
+use crate::posing::Placement;
 
 /// Voxel edges are drawn once a voxel is this many pixels wide; below that they are a blur.
 const SMALLEST_GRID: f64 = 5.0;
@@ -41,19 +42,37 @@ struct Corner {
     along: [f64; 2],
 }
 
-pub fn draw(image: &mut Image, mesh: &Mesh, palette: &Palette, frame: &Frame) {
+/// Draw meshes that may hide each other, each in its place.
+pub fn draw(image: &mut Image, meshes: &[(&Mesh, Placement)], palette: &Palette, frame: &Frame) {
     let mut nearness = vec![f64::NEG_INFINITY; image.pixels.len()];
+    for (mesh, placement) in meshes {
+        draw_mesh(image, &mut nearness, mesh, placement, palette, frame);
+    }
+}
+
+fn draw_mesh(
+    image: &mut Image,
+    nearness: &mut [f64],
+    mesh: &Mesh,
+    placement: &Placement,
+    palette: &Palette,
+    frame: &Frame,
+) {
+    let sides = FACES
+        .each_ref()
+        .map(|face| Side::of(face, placement, frame));
     let center = frame.camera.project(frame.center);
     let middle = [f64::from(image.width) / 2.0, f64::from(image.height) / 2.0];
     for quad in &mesh.quads {
         let face = &FACES[usize::from(quad.face)];
-        let towards = frame.camera.back[face.axis];
-        if (if face.positive { towards } else { -towards }) <= 1e-9 {
+        let Some(side) = &sides[usize::from(quad.face)] else {
             continue;
-        }
+        };
         let corners: [Corner; 4] = std::array::from_fn(|i| {
             let corner = quad.corners[i];
-            let [x, y, near] = frame.camera.project(corner.map(f64::from));
+            let [x, y, near] = frame
+                .camera
+                .project(placement.position(corner.map(f64::from)));
             Corner {
                 at: [
                     middle[0] + (x - center[0]) * frame.scale,
@@ -66,17 +85,51 @@ pub fn draw(image: &mut Image, mesh: &Mesh, palette: &Palette, frame: &Frame) {
         });
         let paint = Paint {
             color: palette.rgb(quad.color).map(f32::from),
-            shade: face.shade,
-            grid: [face.u, face.v].map(|axis| {
-                // How many pixels one voxel along this axis covers.
-                let pixels = frame.camera.right[axis].hypot(frame.camera.up[axis]) * frame.scale;
-                (frame.grid && pixels >= SMALLEST_GRID).then_some(pixels)
-            }),
+            shade: side.shade,
+            grid: side.grid,
         };
         for triangle in quad.triangles() {
             let corners = triangle.map(|i| &corners[i]);
-            fill(image, &mut nearness, corners, &paint);
+            fill(image, nearness, corners, &paint);
         }
+    }
+}
+
+/// What all faces that point one way have in common.
+struct Side {
+    shade: f32,
+    grid: [Option<f64>; 2],
+}
+
+impl Side {
+    /// `None` when the viewer sees their backs.
+    fn of(face: &Face, placement: &Placement, frame: &Frame) -> Option<Self> {
+        let along = |axis: usize, length: f64| {
+            placement.direction(std::array::from_fn(
+                |i| if i == axis { length } else { 0.0 },
+            ))
+        };
+        let out = along(face.axis, if face.positive { 1.0 } else { -1.0 });
+        let [_, _, towards] = frame.camera.project(out);
+        if towards <= 1e-9 {
+            return None;
+        }
+        // Light comes from where it does for a part that is not turned; between two sides, it
+        // is between theirs.
+        let lit = FACES.iter().map(|other| {
+            let share = out[other.axis];
+            let share = if other.positive { share } else { -share };
+            (share.max(0.0) * share.max(0.0)) as f32 * other.shade
+        });
+        Some(Self {
+            shade: lit.sum(),
+            grid: [face.u, face.v].map(|axis| {
+                // How many pixels one voxel along this axis covers.
+                let [right, up, _] = frame.camera.project(along(axis, 1.0));
+                let pixels = right.hypot(up) * frame.scale;
+                (frame.grid && pixels >= SMALLEST_GRID).then_some(pixels)
+            }),
+        })
     }
 }
 

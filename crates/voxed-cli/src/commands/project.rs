@@ -4,23 +4,45 @@
 use std::path::Path;
 
 use serde::Serialize;
+use voxed_core::export::Choice;
 use voxed_core::render::PictureRequest;
-use voxed_core::session::Session;
+use voxed_core::session::{Look, Session};
 use voxed_core::{Error, Result};
 
 pub fn describe(project: &Path) -> Result<()> {
     print(&open(project)?.describe()?)
 }
 
-pub fn capture(project: &Path, output: &Path, request: &PictureRequest) -> Result<()> {
-    let picture = open(project)?.capture(&request.options()?)?;
+pub fn capture(project: &Path, output: &Path, request: &PictureRequest, look: &Look) -> Result<()> {
+    let picture = open(project)?.capture(request, look)?.picture;
     let (folder, name) = split(output)?;
     print(&Session::new(folder)?.write_picture(name, &picture.image.to_png()?)?)
 }
 
-pub fn export(project: &Path, output: &Path) -> Result<()> {
+pub fn parts(project: &Path, pose: Option<String>, details: bool) -> Result<()> {
+    let parts = open(project)?.parts(pose.map(Into::into).as_ref(), None)?;
+    if details {
+        print(&parts)
+    } else {
+        print(&parts.brief())
+    }
+}
+
+pub fn save_part(
+    project: &Path,
+    part: &str,
+    output: &Path,
+    with_attached: bool,
+    overwrite: bool,
+) -> Result<()> {
     let (folder, name) = split(output)?;
-    print(&open(project)?.export_vox_to(folder, name)?)
+    let session = open(project)?;
+    print(&session.save_part_to(folder, part, name, with_attached, overwrite)?)
+}
+
+pub fn export(project: &Path, output: &Path, choice: &Choice) -> Result<()> {
+    let (folder, name) = split(output)?;
+    print(&open(project)?.export_to(folder, name, choice)?)
 }
 
 fn open(project: &Path) -> Result<Session> {

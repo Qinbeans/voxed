@@ -1,17 +1,17 @@
-//! A project together with its voxels and mesh, which are worked out from it.
+//! A project together with its voxels and meshes, which are worked out from it.
 
 use std::cell::OnceCell;
 
 use crate::document::Project;
 use crate::error::Result;
-use crate::mesh::{Mesh, mesh};
+use crate::mesh::{Mesh, meshes};
 use crate::voxels::{Built, build};
 
 pub struct Version {
     pub project: Project,
     pub built: Built,
     /// Made when first asked for.
-    mesh: OnceCell<Result<Mesh>>,
+    meshes: OnceCell<Result<Vec<Mesh>>>,
 }
 
 impl Version {
@@ -19,13 +19,15 @@ impl Version {
         project.check()?;
         Ok(Self {
             built: build(&project)?,
-            mesh: OnceCell::new(),
+            meshes: OnceCell::new(),
             project,
         })
     }
 
-    pub fn mesh(&self) -> Result<&Mesh> {
-        let made = self.mesh.get_or_init(|| mesh(&self.built.grid));
-        made.as_ref().map_err(Clone::clone)
+    /// One for each part, in the project's order.
+    pub fn meshes(&self) -> Result<&[Mesh]> {
+        let grids = || self.built.parts.iter().map(|part| &part.grid);
+        let made = self.meshes.get_or_init(|| meshes(grids()));
+        made.as_deref().map_err(Clone::clone)
     }
 }

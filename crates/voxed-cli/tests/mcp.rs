@@ -204,6 +204,57 @@ fn mistakes_are_explained_and_change_nothing() {
 }
 
 #[test]
+fn an_agent_divides_a_model_and_folds_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut server = Server::start(folder.path());
+    server.ok("create_project", json!({"file": "gun.voxed.json"}));
+    server.ok(
+        "add_shape",
+        json!({"id": "bar", "kind": "box", "color": "steel", "at": [0, -10, 0], "size": [3, 22, 4]}),
+    );
+    server.ok("set_point", json!({"name": "stock", "position": [3, 0, 2]}));
+    server.ok(
+        "add_part",
+        json!({"name": "stock", "on": {"part": "main", "point": "stock"}}),
+    );
+    server.ok(
+        "split_shape",
+        json!({"id": "bar", "axis": "y", "at": 0, "new_id": "body"}),
+    );
+    let moved = server.ok("move_shapes", json!({"ids": ["ba*"], "to": "stock"}));
+    assert_eq!(moved["moved_shapes"], 1);
+    assert_eq!(
+        moved["model"]["voxels_by_part"],
+        json!({"main": 144, "stock": 120})
+    );
+    let listed = server.ok("list_shapes", json!({"part": "stock"}));
+    assert_eq!(listed["shapes"][0]["id"], "bar");
+    assert_eq!(listed["shapes"][0]["part"], "stock");
+    server.ok(
+        "set_pose",
+        json!({"name": "folded", "parts": {"stock": {"turn": [0, 0, 180]}}}),
+    );
+    let folded = server.ok("list_parts", json!({"pose": "folded", "details": true}));
+    assert_eq!(folded["size"], json!([6, 12, 4]));
+    assert_eq!(folded["overlaps"], json!([]));
+    let error = server.error("list_parts", json!({"pose": 3}));
+    assert!(error.contains("name of a pose"), "{error}");
+    let shot = server.call(
+        "capture",
+        json!({"size": 256, "pose": {"stock": {"move": [0, -9, 0]}}, "parts": ["stock"]}),
+    );
+    assert_eq!(shot["content"][0]["type"], "image");
+    let error = server.error("capture", json!({"hide": ["main"]}));
+    assert!(error.contains("sits on them"), "{error}");
+    let both = json!({"file": "gun.vox", "part": "stock", "separate": true});
+    assert!(server.error("export", both).contains("not both"));
+    let done = server.ok("export", json!({"file": "gun.vox", "separate": true}));
+    assert_eq!(done["parts"].as_array().unwrap().len(), 2);
+    assert!(folder.path().join("gun.stock.vox").exists());
+    server.stop();
+}
+
+#[test]
 fn the_tools_are_the_ones_promised() {
     let folder = tempfile::tempdir().unwrap();
     let mut server = Server::start(folder.path());
@@ -218,25 +269,38 @@ fn the_tools_are_the_ones_promised() {
     assert_eq!(
         names,
         [
+            "add_part",
             "add_shape",
             "batch",
             "capture",
             "create_project",
             "describe_project",
             "edit_color",
+            "edit_part",
             "edit_shape",
             "erase_voxels",
+            "exchange_part",
             "export",
+            "list_clips",
+            "list_parts",
             "list_shapes",
+            "move_shapes",
             "open_project",
             "paint_voxels",
             "redo",
+            "remove_clip",
+            "remove_part",
             "remove_point",
+            "remove_pose",
             "remove_shape",
             "reorder_shape",
+            "save_part",
             "save_project",
+            "set_clip",
             "set_palette",
             "set_point",
+            "set_pose",
+            "split_shape",
             "undo",
         ]
     );
