@@ -5,6 +5,7 @@
 	import Redo from "@lucide/svelte/icons/redo-2";
 	import Save from "@lucide/svelte/icons/save";
 	import Undo from "@lucide/svelte/icons/undo-2";
+	import AgentsButton from "$lib/components/agents/AgentsButton.svelte";
 	import { Button } from "$lib/components/ui/button";
 	import { project } from "$lib/stores/project.svelte";
 	import { strings } from "$lib/strings/en";
@@ -50,6 +51,8 @@
 	>
 		<Redo />
 	</Button>
+	<div class="mx-1 h-5 w-px bg-border"></div>
+	<AgentsButton />
 	{#if shown}
 		<div class="ml-auto flex items-baseline gap-3 pr-2 text-sm">
 			<span class="font-medium">{shown.name}{project.unsaved ? " ●" : ""}</span>

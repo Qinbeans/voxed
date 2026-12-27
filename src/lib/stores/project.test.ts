@@ -1,6 +1,6 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Operation } from "$lib/core/types";
+import type { AgentChange, Operation } from "$lib/core/types";
 import { ProjectStore } from "./project.svelte";
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
@@ -93,5 +93,128 @@ describe("ProjectStore", () => {
 		const settled = store.settleUnsaved();
 		store.answerUnsaved("save");
 		expect(await settled).toBe(false);
+	});
+});
+
+function change(number: number, more: Partial<AgentChange> = {}): AgentChange {
+	const none = { added: [], changed: [], removed: [], renamed: [], reordered: false };
+	const difference = { ...none, palette: false, points: false, ...more.difference };
+	return { number, tool: "batch", opened: false, steps: [], ...more, difference };
+}
+
+function difference(some: Partial<AgentChange["difference"]>): AgentChange["difference"] {
+	return some as AgentChange["difference"];
+}
+
+describe("ProjectStore, while an agent works", () => {
+	it("keeps the selection, also when the shape gets another name", async () => {
+		let ids = ["a", "b"];
+		mockIPC((command) => (command === "model_mesh" ? new ArrayBuffer(8) : snapshot(ids)));
+		await store.load();
+		store.selectedId = "a";
+		ids = ["b", "c", "z"];
+		store.agentChanged(
+			change(1, { difference: difference({ renamed: [["a", "z"]], added: ["c"] }) }),
+		);
+		await expect.poll(() => store.selected?.id).toBe("z");
+		expect(store.opened).toBe(1);
+		expect(store.activity?.text).toBe("Agent added c, renamed a to z");
+		expect(store.activity?.places).toHaveLength(2);
+	});
+
+	it("shows a burst in few steps, and the last state", async () => {
+		let asked = 0;
+		mockIPC((command) => {
+			if (command === "model_mesh") return new ArrayBuffer(8);
+			asked++;
+			return snapshot(["a"]);
+		});
+		for (let number = 1; number <= 50; number++)
+			store.agentChanged(change(number, { difference: difference({ changed: ["a"] }) }));
+		await expect.poll(() => store.activity).not.toBeNull();
+		expect(asked).toBeLessThan(4);
+	});
+
+	it("never leaves out a change that came while it was asking", async () => {
+		let ids = ["a"];
+		mockIPC((command) => {
+			if (command === "model_mesh") return new ArrayBuffer(8);
+			const answer = snapshot(ids);
+			if (ids.length === 1) {
+				// Too late for this answer.
+				ids = ["a", "b"];
+				store.agentChanged(change(2, { difference: difference({ added: ["b"] }) }));
+			}
+			return answer;
+		});
+		store.agentChanged(change(1, { difference: difference({ added: ["a"] }) }));
+		await expect.poll(() => store.shapes.length).toBe(2);
+		expect(store.activity?.text).toBe("Agent added b");
+	});
+
+	it("looks afresh at a project an agent opened", async () => {
+		mockIPC((command) => (command === "model_mesh" ? new ArrayBuffer(8) : snapshot(["a"])));
+		await store.load();
+		store.selectedId = "a";
+		store.agentChanged(change(1, { opened: true }));
+		await expect.poll(() => store.opened).toBe(2);
+		expect(store.selectedId).toBeNull();
+	});
+
+	it("replays a batch, until a person does something", async () => {
+		const seen: number[] = [];
+		mockIPC((command, args) => {
+			if (command === "model_mesh") return new ArrayBuffer(100);
+			if (command !== "replay_mesh") return snapshot(["a", "b", "c"]);
+			const { step } = args as { step: number };
+			seen.push(step);
+			return new ArrayBuffer(10 + step);
+		});
+		await store.load();
+		const batch = change(1, { steps: [["a"], ["b"], ["c"]] });
+		store.agentChanged(batch);
+		await expect.poll(() => store.mesh?.byteLength).toBe(10);
+		// The panels are not kept waiting.
+		expect(store.shapes).toHaveLength(3);
+		await expect.poll(() => store.mesh?.byteLength).toBe(100);
+		expect(seen).toEqual([0, 1, 2]);
+
+		store.agentChanged(batch);
+		await expect.poll(() => store.mesh?.byteLength).toBe(10);
+		await store.undo();
+		expect(store.mesh?.byteLength).toBe(100);
+		await new Promise((resolve) => setTimeout(resolve, 250));
+		expect(store.mesh?.byteLength).toBe(100);
+	});
+
+	it("does not replay over a drag", async () => {
+		const asked: string[] = [];
+		mockIPC((command) => {
+			asked.push(command);
+			return command === "model_mesh" ? new ArrayBuffer(8) : snapshot(["a"]);
+		});
+		store.tryOut({ op: "edit_shape", id: "a", move_by: [1, 0, 0] });
+		store.agentChanged(
+			change(1, { steps: [["a"], ["a"]], difference: difference({ changed: ["a"] }) }),
+		);
+		await expect.poll(() => store.activity).not.toBeNull();
+		expect(asked).not.toContain("replay_mesh");
+	});
+
+	it("discards only when told to, as an agent may have changed something since", async () => {
+		const asked: unknown[] = [];
+		let unsaved = false;
+		mockIPC((command, args) => {
+			if (command === "open_project") asked.push(args);
+			return command === "model_mesh" ? new ArrayBuffer(8) : snapshot(["a"], unsaved);
+		});
+		await store.load();
+		await store.openProject();
+		unsaved = true;
+		await store.load();
+		const opening = store.openProject();
+		store.answerUnsaved("discard");
+		await opening;
+		expect(asked).toEqual([{ discard: false }, { discard: true }]);
 	});
 });

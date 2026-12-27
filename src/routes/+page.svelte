@@ -9,15 +9,23 @@
 	import SettingsPanel from "$lib/components/settings/SettingsPanel.svelte";
 	import ShapesPanel from "$lib/components/shapes/ShapesPanel.svelte";
 	import Viewport from "$lib/components/viewport/Viewport.svelte";
+	import { onAgentChange } from "$lib/core/ipc";
+	import { agents } from "$lib/stores/agents.svelte";
 	import { project } from "$lib/stores/project.svelte";
 	import { strings } from "$lib/strings/en";
 
 	onMount(() => {
-		void project.load();
+		// Listening first, so that nothing is missed in between.
+		const deaf = onAgentChange((change) => project.agentChanged(change));
+		void deaf.then(() => project.load());
+		void agents.load();
 		const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
 			if (!(await project.settleUnsaved())) event.preventDefault();
 		});
-		return () => void unlisten.then((stop) => stop());
+		return () => {
+			void unlisten.then((stop) => stop());
+			void deaf.then((stop) => stop());
+		};
 	});
 
 	$effect(() => {

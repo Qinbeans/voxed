@@ -1,10 +1,13 @@
 import {
 	Box3,
 	Box3Helper,
+	BoxGeometry,
 	CanvasTexture,
 	Color,
 	Group,
 	type LineBasicMaterial,
+	Mesh,
+	MeshBasicMaterial,
 	Sprite,
 	SpriteMaterial,
 	Vector3,
@@ -12,12 +15,14 @@ import {
 import type { Bounds, Point, Shape } from "$lib/core/types";
 
 const OUTLINE = 0xffffff;
+/** The same green as the buttons. */
+const AGENT = 0x7fcb8f;
 const POINT = "#ff50dc";
 
-function outline({ min, max }: Bounds, opacity: number): Box3Helper {
+function outline({ min, max }: Bounds, opacity: number, color = OUTLINE): Box3Helper {
 	const helper = new Box3Helper(
 		new Box3(new Vector3(...min), new Vector3(...max)),
-		new Color(OUTLINE),
+		new Color(color),
 	);
 	const material = helper.material as LineBasicMaterial;
 	material.transparent = true;
@@ -34,6 +39,37 @@ export function selectionOutline(shape: Shape | null): Group {
 	group.add(outline(shape.first, 0.9));
 	if (shape.mirror || shape.repeat) group.add(outline(shape.bounds, 0.3));
 	return group;
+}
+
+/** Where an agent did something: boxes that show through the model. */
+export function agentMarks(places: readonly Bounds[]): Group {
+	const group = new Group();
+	for (const place of places) {
+		const box = new Box3(new Vector3(...place.min), new Vector3(...place.max));
+		const size = box.getSize(new Vector3());
+		const material = new MeshBasicMaterial({
+			color: AGENT,
+			transparent: true,
+			depthTest: false,
+			depthWrite: false,
+		});
+		const filled = new Mesh(new BoxGeometry(...size.toArray()), material);
+		box.getCenter(filled.position);
+		filled.renderOrder = 4;
+		group.add(filled, outline(place, 1, AGENT));
+	}
+	fadeMarks(group, 1);
+	return group;
+}
+
+/** `strength` from 1, as it happens, to 0, gone. */
+export function fadeMarks(marks: Group, strength: number): void {
+	// Many on top of each other would hide what they point at.
+	const fill = Math.min(0.3, 2 / marks.children.length);
+	for (const mark of marks.children) {
+		if (mark instanceof Mesh) mark.material.opacity = strength * fill;
+		else if (mark instanceof Box3Helper) (mark.material as LineBasicMaterial).opacity = strength;
+	}
 }
 
 const LABEL_HEIGHT = 32;
@@ -100,5 +136,9 @@ export function disposeAll(group: Group): void {
 			object.material.map?.dispose();
 			object.material.dispose();
 		} else if (object instanceof Box3Helper) object.dispose();
+		else if (object instanceof Mesh) {
+			object.geometry.dispose();
+			object.material.dispose();
+		}
 	});
 }

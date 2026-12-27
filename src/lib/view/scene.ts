@@ -1,5 +1,6 @@
 import {
 	AxesHelper,
+	Box3,
 	BufferGeometry,
 	ColorManagement,
 	GridHelper,
@@ -21,7 +22,14 @@ import { type ViewName, viewDirection } from "./angles";
 import type { AxisPixels, Handle, Pixels } from "./drag";
 import { Handles } from "./handles";
 import { modelGeometry } from "./modelMesh";
-import { disposeAll, pointLabels, selectionOutline, sizeLabels } from "./overlays";
+import {
+	agentMarks,
+	disposeAll,
+	fadeMarks,
+	pointLabels,
+	selectionOutline,
+	sizeLabels,
+} from "./overlays";
 
 // Colours come from the core already shaded, and are shown exactly as they are.
 ColorManagement.enabled = false;
@@ -30,8 +38,15 @@ const BACKGROUND = 0x626874;
 const HANDLE_PIXELS = 11;
 /** Further than any model reaches, so that nothing is clipped. */
 const DISTANCE = 4000;
+/** How long a mark where an agent did something takes to fade, in milliseconds. */
+const MARK_TIME = 1200;
 /** A press that moves less than this is a click. */
 const CLICK_PIXELS = 4;
+
+/** What an empty project is given to look at. */
+const NOTHING: Bounds = { min: [-12, -12, 0], max: [12, 12, 12] };
+
+const boxOf = ({ min, max }: Bounds) => new Box3(new Vector3(...min), new Vector3(...max));
 
 export interface SceneEvents {
 	/** The cell that was clicked, or null beside the model. */
@@ -56,7 +71,10 @@ export class ModelView {
 	readonly #resizes: ResizeObserver;
 	#outline = new Group();
 	#labels = new Group();
+	#marks: { group: Group; since: number }[] = [];
 	#bounds: Bounds | null = null;
+	/** What the camera was last made to fit, for as long as it keeps up with a growing model. */
+	#kept: Box3 | null = null;
 	#frame = 0;
 	#press: { at: Pixels; handle: Handle | null } | null = null;
 
@@ -75,6 +93,9 @@ export class ModelView {
 		this.#camera.up.set(0, 0, 1);
 		this.#controls = new OrbitControls(this.#camera, canvas);
 		this.#controls.addEventListener("change", () => this.#redraw());
+		this.#controls.addEventListener("start", () => {
+			this.#kept = null;
+		});
 
 		// In the capture phase, to stop the controls from turning the view during a drag.
 		canvas.addEventListener("pointerdown", this.#onDown, { capture: true });
@@ -91,6 +112,10 @@ export class ModelView {
 		this.#model.geometry.dispose();
 		this.#model.geometry = bytes ? modelGeometry(bytes) : new BufferGeometry();
 		this.#bounds = bounds;
+		if (this.#kept && bounds && !this.#kept.containsBox(boxOf(bounds))) {
+			this.look(null);
+			this.#kept = boxOf(bounds);
+		}
 		this.#redraw();
 	}
 
@@ -105,9 +130,30 @@ export class ModelView {
 		this.#redraw();
 	}
 
+	/** Point out where an agent did something, for a moment. */
+	flash(places: readonly Bounds[]): void {
+		const group = agentMarks(places);
+		this.#scene.add(group);
+		const now = performance.now();
+		// One step soon after the other: older marks make way, or they would pile up.
+		for (const mark of this.#marks) mark.since -= (MARK_TIME - (now - mark.since)) / 2;
+		this.#marks.push({ group, since: now });
+		this.#redraw();
+	}
+
+	/**
+	 * Look at a project that was just opened or started. While a new one is being built, the
+	 * view makes room for it, until the person looks from somewhere else.
+	 */
+	begin(isNew: boolean): void {
+		this.look("threeQuarter");
+		if (isNew) this.#kept = boxOf(this.#bounds ?? NOTHING);
+	}
+
 	/** Look from a named place, or from where one is, with the whole model in view. */
 	look(from: ViewName | null): void {
-		const { min, max } = this.#bounds ?? { min: [-12, -12, 0], max: [12, 12, 12] };
+		this.#kept = null;
+		const { min, max } = this.#bounds ?? NOTHING;
 		const middle = new Vector3(...min).add(new Vector3(...max)).multiplyScalar(0.5);
 		const size = new Vector3(...max).sub(new Vector3(...min));
 		const direction = from
@@ -133,6 +179,7 @@ export class ModelView {
 	}
 
 	dispose(): void {
+		for (const { group } of this.#marks) disposeAll(group);
 		cancelAnimationFrame(this.#frame);
 		this.#resizes.disconnect();
 		this.#controls.dispose();
@@ -172,9 +219,26 @@ export class ModelView {
 			const voxelsPerPixel = 1 / this.#camera.zoom;
 			const towards = this.#camera.position.clone().sub(this.#controls.target).normalize();
 			this.#handles.place(HANDLE_PIXELS * voxelsPerPixel, towards);
+			this.#fadeMarks();
 			sizeLabels(this.#labels, voxelsPerPixel);
 			this.#renderer.render(this.#scene, this.#camera);
 		});
+	}
+
+	/** Draws on for as long as there are marks. */
+	#fadeMarks(): void {
+		const now = performance.now();
+		this.#marks = this.#marks.filter(({ group, since }) => {
+			const strength = 1 - (now - since) / MARK_TIME;
+			if (strength > 0) {
+				fadeMarks(group, strength);
+				return true;
+			}
+			this.#scene.remove(group);
+			disposeAll(group);
+			return false;
+		});
+		if (this.#marks.length > 0) this.#redraw();
 	}
 
 	#rayAt(event: PointerEvent): Raycaster {

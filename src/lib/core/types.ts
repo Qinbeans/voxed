@@ -63,6 +63,37 @@ export const SnapshotSchema = z.object({
 	shapes: z.array(ShapeSchema),
 });
 
+const ShapeIdsSchema = z.array(z.string());
+
+/** What an agent did to the project, sent when it happens. */
+export const AgentChangeSchema = z.object({
+	number: z.number(),
+	tool: z.string(),
+	difference: z.object({
+		added: ShapeIdsSchema,
+		changed: ShapeIdsSchema,
+		removed: ShapeIdsSchema,
+		/** Old name and new name. */
+		renamed: z.array(z.tuple([z.string(), z.string()])),
+		reordered: z.boolean(),
+		palette: z.boolean(),
+		points: z.boolean(),
+	}),
+	/** Another project is open now. */
+	opened: z.boolean(),
+	/** For a batch: the shapes each step of its replay is about. */
+	steps: z.array(ShapeIdsSchema),
+});
+
+/** Whether agents can connect, and how. */
+export const AgentStatusSchema = z.object({
+	/** Null while they cannot. */
+	url: z.string().nullable(),
+	token: z.string(),
+	/** Whether the address is the same each time. */
+	usual: z.boolean(),
+});
+
 export const ExportedSchema = z.object({ file: z.string() });
 
 export type Vec3 = z.infer<typeof Vec3Schema>;
@@ -78,6 +109,8 @@ export type Shape = z.infer<typeof ShapeSchema>;
 export type PaletteColor = z.infer<typeof PaletteColorSchema>;
 export type Point = z.infer<typeof PointSchema>;
 export type Snapshot = z.infer<typeof SnapshotSchema>;
+export type AgentChange = z.infer<typeof AgentChangeSchema>;
+export type AgentStatus = z.infer<typeof AgentStatusSchema>;
 export type Exported = z.infer<typeof ExportedSchema>;
 
 export const AXES = AxisSchema.options;
