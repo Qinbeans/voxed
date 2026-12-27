@@ -63,3 +63,20 @@ it("turns mirroring on at the origin", async () => {
 	await userEvent.click(screen.getByLabelText("Mirror x"));
 	expect(sent).toEqual([{ operations: [{ op: "edit_shape", id: "body", mirror: { x: 0 } }] }]);
 });
+
+it("does not wipe what is being typed when an agent changes the same shape", async () => {
+	render(SettingsPanel);
+	const depth = screen.getByLabelText<HTMLInputElement>("Size y");
+	await userEvent.clear(depth);
+	await userEvent.type(depth, "12");
+	const [body] = shown.shapes;
+	project.snapshot = { ...shown, shapes: [{ ...body, size: [8, 7, 6] }] };
+	const width = screen.getByLabelText<HTMLInputElement>("Size x");
+	await expect.poll(() => width.value).toBe("8");
+	expect(depth.value).toBe("12");
+	await userEvent.tab();
+	// The agent's width is kept.
+	const operation = { op: "edit_shape", id: "body", size: [8, 12, 6] };
+	expect(sent).toEqual([{ operations: [operation] }]);
+	await expect.poll(() => depth.value).toBe("7");
+});
