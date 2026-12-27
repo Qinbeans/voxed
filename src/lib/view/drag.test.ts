@@ -11,6 +11,7 @@ const FRONT: AxisPixels = [
 
 const bounds = { min: [0, 0, 0], max: [4, 4, 4] } as Shape["bounds"];
 const box: Shape = {
+	position: 0,
 	id: "body",
 	kind: "box",
 	mode: "add",

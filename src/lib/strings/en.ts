@@ -29,6 +29,8 @@ export const strings = {
 		up: "Apply earlier",
 		down: "Apply later",
 		noEffect: "Changes nothing where it is",
+		on: (part: string) => `on ${part}`,
+		emptyPart: "No shapes",
 	},
 	points: {
 		title: "Points",
@@ -107,6 +109,7 @@ export const strings = {
 		reordered: "changed the order of the shapes",
 		palette: "changed the palette",
 		points: "changed the points",
+		parts: "changed the parts",
 		more: (first: string, others: number) => `${first} and ${others} more`,
 	},
 	messages: {

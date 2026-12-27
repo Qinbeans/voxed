@@ -18,10 +18,11 @@ function snapshot(ids: string[], unsaved = false) {
 			triangles: 12,
 			undo_steps: unsaved ? 1 : 0,
 			redo_steps: 0,
+			parts: [{ name: "main" }],
 			points: [],
 			palette: [{ name: "wood", color: "#aa7744", voxels: 1 }],
 		},
-		shapes: ids.map((id) => ({ ...shape, id })),
+		shapes: ids.map((id, position) => ({ ...shape, id, position })),
 	};
 }
 
@@ -98,7 +99,7 @@ describe("ProjectStore", () => {
 
 function change(number: number, more: Partial<AgentChange> = {}): AgentChange {
 	const none = { added: [], changed: [], removed: [], renamed: [], reordered: false };
-	const difference = { ...none, palette: false, points: false, ...more.difference };
+	const difference = { ...none, palette: false, points: false, parts: false, ...more.difference };
 	return { number, tool: "batch", opened: false, steps: [], ...more, difference };
 }
 

@@ -53,6 +53,17 @@ export class ProjectStore {
 	readonly selected = $derived<Shape | null>(
 		this.shapes.find((shape) => shape.id === this.selectedId) ?? null,
 	);
+	/** The parts with their shapes, in the project's order. */
+	readonly parts = $derived.by(() => {
+		const parts = this.project?.parts ?? [];
+		const inside = (name: string) =>
+			this.shapes.filter((shape) => (shape.part ?? parts[0].name) === name);
+		return parts.map((part) => ({ ...part, shapes: inside(part.name) }));
+	});
+	/** Where new shapes and points go: the selected shape's part, or the one that carries all. */
+	readonly activePart = $derived(
+		this.selected?.part ?? this.project?.parts.find((part) => !part.on)?.name,
+	);
 	readonly palette = $derived(this.project?.palette ?? []);
 	readonly activeColor = $derived(
 		this.palette.find((color) => color.name === this.color) ??
@@ -90,9 +101,12 @@ export class ProjectStore {
 		return this.#show(ipc.redo);
 	}
 
-	/** Add a shape and select it. */
+	/** Add a shape, to the active part unless it names one, and select it. */
 	async add(operation: Extract<Operation, { op: "add_shape" }>): Promise<void> {
-		if (await this.apply(operation)) this.selectedId = this.shapes.at(-1)?.id ?? null;
+		const part = operation.part ?? this.activePart;
+		if (!(await this.apply({ ...operation, part }))) return;
+		const home = this.parts.find(({ name }) => name === part) ?? this.parts[0];
+		this.selectedId = home?.shapes.at(-1)?.id ?? null;
 	}
 
 	/** Rename a shape, and keep it selected. */

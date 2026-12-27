@@ -7,7 +7,8 @@ Backup, a PS1-looking horror game, and exports the `.vox` files that game loads.
 
 **What works today:** a window for people, an MCP server for agents, and a few commands. All three
 make the same changes through the same code, and an agent can work on the project you have open in
-the window while you watch. There are no parts, joints or animation yet.
+the window while you watch. Models can have parts that sit on each other and stand in poses. There
+is no animation yet.
 
 ![A pistol in the VoxEd window](docs/window.png)
 
@@ -65,15 +66,87 @@ claude mcp add voxed -- "$PWD/target/release/voxed" mcp --root /path/to/your/mod
 The agent can then create a project, add and edit shapes, look at pictures of the result, undo,
 save, and export.
 
+## Parts and poses
+
+A model whose pieces move or are swapped, such as a gun, is divided into parts. All parts use one set
+of coordinates, so a part is modelled where it belongs.
+
+- One part, the root, sits on nothing. Every other part sits on a named point of another part, and
+  moves when that point is moved: a longer body takes the barrel along.
+- Each part may be 255 voxels on each side, and the whole model longer than that. A cut or recolour
+  works only in its own part.
+- A **pose** turns and moves parts, such as a stock folded. What sits on a part follows it.
+
+Agents make them. To divide a model that is already there:
+
+1. `set_point` where the stock joins the body, and `add_part` a stock on that point. Its `joint` is
+   what it turns about, if that is not the point itself.
+2. `split_shape` cuts a shape that belongs to both. The model stays the same.
+3. `move_shapes` puts shapes in the new part, many at once with `*`.
+4. `set_pose` with `{"stock": {"turn": [0, 0, 180]}}`, then look with `capture`, and with
+   `list_parts`, which tells how large the model is in that pose and which parts are in each other's
+   way.
+
+The window lists shapes by part. It shows the model as it was made, and not in a pose yet.
+
 ## Use it from a terminal
 
 ```sh
 voxed describe crate.voxed.json
 voxed capture crate.voxed.json crate.png --view three-quarter
+voxed capture gun.voxed.json folded.png --pose folded --hide magazine
+voxed parts gun.voxed.json --pose folded          # sizes, points and overlaps, as JSON
 voxed export crate.voxed.json crate.vox
+voxed export gun.voxed.json gun.vox --separate    # or --part barrel
 ```
 
 Projects are readable JSON, so changes show up in git.
+
+## Exported files
+
+`.vox` files are cropped to their voxels and start at `[0, 0, 0]`. x is right, y away from the viewer,
+z up. A project with one part and nothing else is exported as `NAME.vox`, with its points in
+`NAME.points.json`. Any other gets a rig, `NAME.rig.json`:
+
+| Export | Files |
+| --- | --- |
+| Default | `gun.vox` with one model for each part, and `gun.rig.json` |
+| `separate` | `gun.PART.vox` and `gun.PART.rig.json` for each part, and `gun.rig.json` for all |
+| `part` | `NAME.vox` and `NAME.rig.json` for that part alone |
+
+```json
+{
+  "name": "Gun",
+  "parts": [
+    { "name": "body", "model": "gun.vox#0", "joint": [8, 2, 0], "attach": [0, 0, 0],
+      "points": { "stock": [8, 0, 32], "sight": [8, 38, 49] } },
+    { "name": "stock", "model": "gun.vox#1", "joint": [15, 80, 46], "attach": [16, 0, 33],
+      "parent": "body", "mount": { "point": "stock", "position": [7, 80, 45] } }
+  ],
+  "poses": { "folded": { "stock": { "turn": [0, 0, 180], "move": [0, 0, 0] } } }
+}
+```
+
+- `model` is relative to the rig. `#1` is the second model in the file; without it, the first.
+- `joint` is what the part turns about, in its own cells. `attach` is the same place in its parent's
+  cells. So at rest a part is moved by `attach - joint`, and by the same of everything it sits on.
+  Without a `parent`, `attach` is where the joint is in the project.
+- `points` are in the part's own cells. A whole number lies between cells, a half in the middle of one.
+- `mount` is for swapping: the name of the point the part sits on, and where that is in the part's own
+  cells. To put another part there, take the parent's point with that name, and move the part by that
+  point minus `mount.position`. Its joint is then on the parent at the point plus `joint` minus
+  `mount.position`. A part's own file has a `mount` and no `parent`.
+- `poses` hold the parts that stand differently. `turn` is in degrees about the model's x, then y, then
+  z axis, around the joint, counter-clockwise when the axis points at you: `[0, 0, 90]` turns +x
+  towards +y. `move` comes after it, in voxels. Both happen before the parent's own turn and move, so
+  a part follows its parent. A part's own file has the poses it is in.
+
+The first five fields of a part are read by Dungeon and Friends as they are; it ignores the others.
+**A game that swaps y and z must turn the other way.** Taking (x, y, z) to (x, z, y) makes a mirror
+image, so about the axes as they are there, every angle changes its sign.
+
+Planned, and not written yet: animations, as `clips` with a track for each part. `keys` will hold
+turns, as in Dungeon and Friends, and `moves` beside it will hold moves.
 
 ## Develop
 

@@ -19,11 +19,10 @@ export function newShape(
 	return { ...base, at: [-4, -4, ground], size: [8, 8, 8] };
 }
 
-/** The same shape again, in the same place. Null when its cells were too many to be sent here. */
+/** The same shape again, in the same place and part. Null when its cells were too many to be sent here. */
 export function copyOf(shape: Shape): AddShape | null {
 	if (shape.cells_in_all !== undefined) return null;
-	const { id, kind, cells_in_all, bounds, first, changed_voxels, ...rest } = shape;
-	const fields: ShapeFields & { position?: number } = rest;
-	delete fields.position;
+	const { position, id, kind, cells_in_all, bounds, first, changed_voxels, ...rest } = shape;
+	const fields: ShapeFields = rest;
 	return { op: "add_shape", kind, ...fields };
 }

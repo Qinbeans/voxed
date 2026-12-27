@@ -17,7 +17,11 @@ const MirrorSchema = z.object({
 const RepeatSchema = z.object({ count: z.number(), step: Vec3Schema });
 
 const ShapeSchema = z.object({
+	/** Place in its part's list. */
+	position: z.number(),
 	id: z.string(),
+	/** Left out when the project has only one. */
+	part: z.string().optional(),
 	kind: KindSchema,
 	mode: ModeSchema,
 	color: z.string().optional(),
@@ -42,7 +46,12 @@ const ShapeSchema = z.object({
 });
 
 const PaletteColorSchema = z.object({ name: z.string(), color: z.string(), voxels: z.number() });
-const PointSchema = z.object({ name: z.string(), position: Vec3Schema });
+const PointSchema = z.object({ name: z.string(), position: Vec3Schema, part: z.string() });
+const PartSchema = z.object({
+	name: z.string(),
+	/** Left out for the one that carries the others. */
+	on: z.object({ part: z.string(), point: z.string() }).optional(),
+});
 
 export const SnapshotSchema = z.object({
 	project: z.object({
@@ -57,6 +66,7 @@ export const SnapshotSchema = z.object({
 		triangles: z.number().nullable(),
 		undo_steps: z.number(),
 		redo_steps: z.number(),
+		parts: z.array(PartSchema),
 		points: z.array(PointSchema),
 		palette: z.array(PaletteColorSchema),
 	}),
@@ -78,6 +88,7 @@ export const AgentChangeSchema = z.object({
 		reordered: z.boolean(),
 		palette: z.boolean(),
 		points: z.boolean(),
+		parts: z.boolean(),
 	}),
 	/** Another project is open now. */
 	opened: z.boolean(),
@@ -107,6 +118,7 @@ export type Mirror = z.infer<typeof MirrorSchema>;
 export type Repeat = z.infer<typeof RepeatSchema>;
 export type Shape = z.infer<typeof ShapeSchema>;
 export type PaletteColor = z.infer<typeof PaletteColorSchema>;
+export type Part = z.infer<typeof PartSchema>;
 export type Point = z.infer<typeof PointSchema>;
 export type Snapshot = z.infer<typeof SnapshotSchema>;
 export type AgentChange = z.infer<typeof AgentChangeSchema>;
@@ -118,7 +130,7 @@ export const DIRECTIONS = DirectionSchema.options;
 
 /** The settings of a shape that a request may carry; which of them apply depends on `kind`. */
 export type ShapeFields = Partial<
-	Omit<Shape, "id" | "kind" | "cells_in_all" | "bounds" | "first" | "changed_voxels">
+	Omit<Shape, "position" | "id" | "kind" | "cells_in_all" | "bounds" | "first" | "changed_voxels">
 >;
 
 export interface ShapeChanges extends ShapeFields {
@@ -136,5 +148,5 @@ export type Operation =
 	| { op: "reorder_shape"; id: string; position: number }
 	| { op: "set_palette"; colors: { name: string; color: string }[]; replace?: boolean }
 	| { op: "edit_color"; name: string; color?: string; new_name?: string }
-	| { op: "set_point"; name: string; position: Vec3 }
-	| { op: "remove_point"; name: string };
+	| { op: "set_point"; name: string; position: Vec3; part?: string }
+	| { op: "remove_point"; name: string; part?: string };
