@@ -22,6 +22,7 @@ use rmcp::transport::streamable_http_server::session::local::LocalSessionManager
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
+use tokio::task::JoinHandle;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use voxed_core::{Error, Result};
 
@@ -45,7 +46,8 @@ type Service = StreamableHttpService<VoxedMcp, LocalSessionManager>;
 /// Serves until it is dropped, which also ends every connection.
 pub struct Server {
     address: SocketAddr,
-    _stop: DropGuard,
+    listening: JoinHandle<()>,
+    stop: DropGuard,
 }
 
 impl Server {
@@ -77,11 +79,18 @@ impl Server {
             config,
         );
         let guard = Arc::new(Guard::new(address, token));
-        tokio::spawn(accept(listener, guard, service, stop.clone()));
         Ok(Self {
             address,
-            _stop: stop.drop_guard(),
+            listening: tokio::spawn(accept(listener, guard, service, stop.clone())),
+            stop: stop.drop_guard(),
         })
+    }
+
+    /// Like dropping it, but waits until the port is free again.
+    pub async fn stop(self) {
+        drop(self.stop);
+        // It cannot fail other than by panicking, and then the port is free as well.
+        let _ = self.listening.await;
     }
 
     pub fn address(&self) -> SocketAddr {

@@ -149,7 +149,7 @@ fn only_programs_with_the_token_get_in() {
 }
 
 #[test]
-fn it_listens_on_this_machine_only_and_stops_when_dropped() {
+fn it_listens_on_this_machine_only_and_stops() {
     let folder = tempfile::tempdir().unwrap();
     let window = Window::open(folder.path());
     let address = window.server.address();
@@ -165,13 +165,9 @@ fn it_listens_on_this_machine_only_and_stops_when_dropped() {
 
     // An idle connection ends too, not only the listening.
     let mut idle = TcpStream::connect(address).unwrap();
-    drop(window.server);
+    window.runtime.block_on(window.server.stop());
     assert_eq!(idle.read(&mut [0; 1]).unwrap_or(0), 0);
-    window.runtime.block_on(async {
-        while tokio::net::TcpStream::connect(address).await.is_ok() {
-            tokio::task::yield_now().await;
-        }
-    });
+    TcpStream::connect(address).unwrap_err();
 }
 
 #[test]
